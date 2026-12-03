@@ -211,32 +211,56 @@ def receive_purchase(purchase_id: int, user: User = Depends(get_current_user), d
     purchase = db.scalar(select(Purchase).where(
         Purchase.id == purchase_id,
         Purchase.company_id == user.company_id
-    ).with_for_update())
+    ))
     if purchase is None:
         raise HTTPException(status_code=404, detail="Compra não encontrada.")
-    if purchase.status != "OPEN":
-        raise HTTPException(status_code=409, detail="Esta compra já foi recebida ou não está aberta.")
-    items = list(db.scalars(select(PurchaseItem).where(
-        PurchaseItem.company_id == user.company_id,
-        PurchaseItem.purchase_id == purchase.id
-    ).order_by(PurchaseItem.id)))
-    if not items:
-        raise HTTPException(status_code=409, detail="Compra sem itens para receber.")
-    for item in items:
-        db.add(InventoryMovement(
-            company_id=user.company_id,
-            product_id=item.product_id,
-            direction="IN",
-            quantity=item.quantity,
-            unit_cost=item.unit_cost,
-            reference=f"COMPRA:{purchase.number}",
-            notes=f"Recebimento do fornecedor {purchase.supplier_id}",
-            created_by=user.username,
-        ))
-    from datetime import datetime, timezone
-    purchase.status = "RECEIVED"
-    purchase.received_by = user.username
-    purchase.received_at = datetime.now(timezone.utc)
-    db.commit()
+
+    # A atualização condicional é o bloqueio de idempotência.
+    # Funciona também em SQLite, onde SELECT FOR UPDATE não bloqueia linhas.
+    from sqlalchemy import update
+    claim = db.execute(
+        update(Purchase)
+        .where(
+            Purchase.id == purchase_id,
+            Purchase.company_id == user.company_id,
+            Purchase.status == "OPEN",
+        )
+        .values(status="RECEIVING")
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Esta compra já foi recebida ou está em processamento.")
+
+    try:
+        items = list(db.scalars(select(PurchaseItem).where(
+            PurchaseItem.company_id == user.company_id,
+            PurchaseItem.purchase_id == purchase.id
+        ).order_by(PurchaseItem.id)))
+        if not items:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Compra sem itens para receber.")
+
+        for item in items:
+            db.add(InventoryMovement(
+                company_id=user.company_id,
+                product_id=item.product_id,
+                direction="IN",
+                quantity=item.quantity,
+                unit_cost=item.unit_cost,
+                reference=f"COMPRA:{purchase.number}",
+                notes=f"Recebimento do fornecedor {purchase.supplier_id}",
+                created_by=user.username,
+            ))
+
+        from datetime import datetime, timezone
+        purchase.status = "RECEIVED"
+        purchase.received_by = user.username
+        purchase.received_at = datetime.now(timezone.utc)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
     db.refresh(purchase)
     return _purchase_payload(purchase, db)
