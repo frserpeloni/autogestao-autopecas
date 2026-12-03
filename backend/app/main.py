@@ -5,8 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
-from backend.app.models import InventoryMovement, Product, User, VehicleApplication
-from backend.app.schemas import InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.models import InventoryMovement, Product, Purchase, PurchaseItem, Supplier, User, VehicleApplication
+from backend.app.schemas import InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import get_current_user, issue_token, verify_password
 
 app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.3.0")
@@ -114,3 +114,129 @@ def list_inventory_movements(product_id: int, user: User = Depends(get_current_u
         InventoryMovement.company_id == user.company_id,
         InventoryMovement.product_id == product_id
     ).order_by(InventoryMovement.id)))
+
+
+@app.post("/api/suppliers", response_model=SupplierRead, status_code=201)
+def create_supplier(payload: SupplierCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    supplier = Supplier(company_id=user.company_id, **payload.model_dump())
+    db.add(supplier)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Fornecedor já cadastrado nesta empresa.")
+    db.refresh(supplier)
+    return supplier
+
+@app.get("/api/suppliers", response_model=list[SupplierRead])
+def list_suppliers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return list(db.scalars(select(Supplier).where(
+        Supplier.company_id == user.company_id,
+        Supplier.active.is_(True)
+    ).order_by(Supplier.name)))
+
+def _purchase_payload(purchase: Purchase, db: Session):
+    items = list(db.scalars(select(PurchaseItem).where(
+        PurchaseItem.company_id == purchase.company_id,
+        PurchaseItem.purchase_id == purchase.id
+    ).order_by(PurchaseItem.id)))
+    return {
+        "id": purchase.id,
+        "supplier_id": purchase.supplier_id,
+        "number": purchase.number,
+        "status": purchase.status,
+        "notes": purchase.notes,
+        "created_by": purchase.created_by,
+        "received_by": purchase.received_by,
+        "created_at": purchase.created_at,
+        "received_at": purchase.received_at,
+        "items": items,
+    }
+
+@app.post("/api/purchases", response_model=PurchaseRead, status_code=201)
+def create_purchase(payload: PurchaseCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    supplier = db.scalar(select(Supplier).where(
+        Supplier.id == payload.supplier_id,
+        Supplier.company_id == user.company_id,
+        Supplier.active.is_(True)
+    ))
+    if supplier is None:
+        raise HTTPException(status_code=404, detail="Fornecedor não encontrado.")
+    product_ids = {item.product_id for item in payload.items}
+    products = list(db.scalars(select(Product).where(
+        Product.company_id == user.company_id,
+        Product.id.in_(product_ids),
+        Product.active.is_(True)
+    )))
+    if {product.id for product in products} != product_ids:
+        raise HTTPException(status_code=404, detail="Um ou mais produtos não foram encontrados nesta empresa.")
+    purchase = Purchase(
+        company_id=user.company_id,
+        supplier_id=supplier.id,
+        number=payload.number,
+        notes=payload.notes,
+        created_by=user.username,
+        status="OPEN",
+    )
+    db.add(purchase)
+    try:
+        db.flush()
+        for item in payload.items:
+            db.add(PurchaseItem(
+                company_id=user.company_id,
+                purchase_id=purchase.id,
+                product_id=item.product_id,
+                quantity=item.quantity,
+                unit_cost=item.unit_cost,
+            ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Número de compra já cadastrado nesta empresa.")
+    db.refresh(purchase)
+    return _purchase_payload(purchase, db)
+
+@app.get("/api/purchases/{purchase_id}", response_model=PurchaseRead)
+def get_purchase(purchase_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    purchase = db.scalar(select(Purchase).where(
+        Purchase.id == purchase_id,
+        Purchase.company_id == user.company_id
+    ))
+    if purchase is None:
+        raise HTTPException(status_code=404, detail="Compra não encontrada.")
+    return _purchase_payload(purchase, db)
+
+@app.post("/api/purchases/{purchase_id}/receive", response_model=PurchaseRead)
+def receive_purchase(purchase_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    purchase = db.scalar(select(Purchase).where(
+        Purchase.id == purchase_id,
+        Purchase.company_id == user.company_id
+    ).with_for_update())
+    if purchase is None:
+        raise HTTPException(status_code=404, detail="Compra não encontrada.")
+    if purchase.status != "OPEN":
+        raise HTTPException(status_code=409, detail="Esta compra já foi recebida ou não está aberta.")
+    items = list(db.scalars(select(PurchaseItem).where(
+        PurchaseItem.company_id == user.company_id,
+        PurchaseItem.purchase_id == purchase.id
+    ).order_by(PurchaseItem.id)))
+    if not items:
+        raise HTTPException(status_code=409, detail="Compra sem itens para receber.")
+    for item in items:
+        db.add(InventoryMovement(
+            company_id=user.company_id,
+            product_id=item.product_id,
+            direction="IN",
+            quantity=item.quantity,
+            unit_cost=item.unit_cost,
+            reference=f"COMPRA:{purchase.number}",
+            notes=f"Recebimento do fornecedor {purchase.supplier_id}",
+            created_by=user.username,
+        ))
+    from datetime import datetime, timezone
+    purchase.status = "RECEIVED"
+    purchase.received_by = user.username
+    purchase.received_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(purchase)
+    return _purchase_payload(purchase, db)
