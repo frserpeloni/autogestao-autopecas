@@ -136,25 +136,18 @@ class ProductApiTests(unittest.TestCase):
         stock_after = self.client.get(f"/api/products/{product.json()['id']}/stock", headers=headers)
         self.assertEqual(stock_after.json()["quantity"], "5.000")
 
-    def test_empty_purchase_receipt_does_not_change_status(self):
+    def test_purchase_requires_at_least_one_item(self):
         headers = self.tokens["empresa-a"]
         supplier = self.client.post("/api/suppliers", headers=headers, json={
             "name":"Fornecedor Sem Itens"
         })
         self.assertEqual(supplier.status_code, 201, supplier.text)
-        purchase = self.client.post("/api/purchases", headers=headers, json={
+        rejected = self.client.post("/api/purchases", headers=headers, json={
             "supplier_id":supplier.json()["id"],
             "number":"PED-VAZIO-001",
             "items":[]
         })
-        self.assertEqual(purchase.status_code, 201, purchase.text)
-        purchase_id = purchase.json()["id"]
-
-        rejected = self.client.post(f"/api/purchases/{purchase_id}/receive", headers=headers)
-        self.assertEqual(rejected.status_code, 409)
-        unchanged = self.client.get(f"/api/purchases/{purchase_id}", headers=headers)
-        self.assertEqual(unchanged.status_code, 200, unchanged.text)
-        self.assertEqual(unchanged.json()["status"], "OPEN")
+        self.assertEqual(rejected.status_code, 422, rejected.text)
 
     def test_purchase_cannot_use_other_company_supplier_or_product(self):
         headers_a = self.tokens["empresa-a"]
