@@ -6,6 +6,16 @@ A interface web inicial permite autenticar, cadastrar e listar produtos, cadastr
 
 Esta versão não contém PDV, emissão fiscal, contas a pagar/receber, fechamento de caixa, controle completo de permissões ou rotina de backup validada. Não usar em vendas reais nem como banco oficial da loja.
 
+## Gerar pacote ZIP de homologação
+
+Na pasta do projeto, execute:
+
+```powershell
+.\\scripts\\package_windows.ps1
+```
+
+O arquivo será gerado em `dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip`. O pacote exclui `.git`, ambientes virtuais, banco local e pastas de cache. A preparação do ambiente e a instalação das dependências continuam sendo feitas no computador de homologação.
+
 ## Requisitos
 
 - Windows 10 ou 11.
