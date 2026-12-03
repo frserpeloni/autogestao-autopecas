@@ -1,0 +1,48 @@
+name: Autogestao CI
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    name: Python ${{ matrix.python-version }} / Windows
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Create isolated virtual environment
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+      - name: Compile Python sources
+        shell: pwsh
+        run: |
+          .\.venv\Scripts\python.exe -m compileall -q backend agents tests scripts
+      - name: Run automated tests
+        shell: pwsh
+        env:
+          AUTOGESTAO_ENV: test
+          AUTOGESTAO_AUTH_SECRET: ci-test-secret-not-for-production
+        run: |
+          .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+      - name: Validate Alembic migration history
+        shell: pwsh
+        run: |
+          .\.venv\Scripts\python.exe -m alembic history
