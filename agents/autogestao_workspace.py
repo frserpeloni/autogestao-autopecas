@@ -52,8 +52,8 @@ class WorkspaceAdapter:
             raise WorkspaceError("A raiz do workspace não pode ser a raiz do disco.")
         if _is_inside_windows_install(str(candidate)):
             raise WorkspaceError("A instalação C:\\AUTOGESTAO está fora do escopo.")
-        if (candidate / ".git").exists():
-            raise WorkspaceError("Use um workspace isolado, fora da raiz do repositório Git.")
+        # O checkout Git é aceito como raiz, mas .git permanece protegido por
+        # PROTECTED_NAMES e nunca entra nas operações de leitura/escrita do agente.
         self.root = candidate
         self.backup_root = self.root / ".autogestao_dev_backups"
 
