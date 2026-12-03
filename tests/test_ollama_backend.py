@@ -23,7 +23,7 @@ class OllamaBackendTests(unittest.TestCase):
     def test_local_endpoint_and_model_defaults(self):
         backend = OllamaChatBackend()
         self.assertEqual(backend.base_url, "http://127.0.0.1:11434")
-        self.assertEqual(backend.model, "qwen2.5:7b")
+        self.assertEqual(backend.model, "qwen2.5:3b")
 
     def test_rejects_remote_endpoint(self):
         with self.assertRaises(OllamaError):
@@ -32,11 +32,11 @@ class OllamaBackendTests(unittest.TestCase):
     @patch("agents.autogestao_ollama_backend.urllib.request.urlopen")
     def test_returns_assistant_content(self, urlopen):
         urlopen.return_value = FakeResponse({"message": {"content": "Análise concluída."}})
-        backend = OllamaChatBackend(model="qwen2.5:7b")
+        backend = OllamaChatBackend(model="qwen2.5:3b")
         self.assertEqual(backend("analista", "Analise esta tarefa."), "Análise concluída.")
         request = urlopen.call_args.args[0]
         self.assertEqual(request.full_url, "http://127.0.0.1:11434/api/chat")
-        self.assertEqual(json.loads(request.data)["model"], "qwen2.5:7b")
+        self.assertEqual(json.loads(request.data)["model"], "qwen2.5:3b")
 
     @patch("agents.autogestao_ollama_backend.urllib.request.urlopen")
     def test_rejects_empty_response(self, urlopen):
