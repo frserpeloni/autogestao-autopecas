@@ -32,6 +32,7 @@ def main():
         database = Path(temp_dir) / "e2e.sqlite3"
         env = os.environ.copy()
         env.update({
+            "PYTHONPATH": str(ROOT),
             "AUTOGESTAO_ENV": "test",
             "AUTOGESTAO_DATABASE_URL": "sqlite:///" + database.as_posix(),
             "AUTOGESTAO_AUTO_CREATE_SCHEMA": "true",
