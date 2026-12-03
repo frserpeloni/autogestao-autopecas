@@ -1,6 +1,8 @@
 import os
+from pathlib import Path
 from decimal import Decimal
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -275,3 +277,9 @@ def receive_purchase(purchase_id: int, user: User = Depends(get_current_user), d
 
     db.refresh(purchase)
     return _purchase_payload(purchase, db)
+
+
+# Interface web da versão de homologação, servida pela mesma origem da API.
+_FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+if _FRONTEND_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIR), html=True), name="frontend")
