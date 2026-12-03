@@ -2,7 +2,7 @@
 
 ## Escopo desta entrega
 
-A interface web inicial permite autenticar, cadastrar e listar produtos, cadastrar e listar fornecedores, registrar entrada e saída de estoque, consultar saldo e registrar uma compra de um item com recebimento.
+A interface web inicial permite autenticar, cadastrar e listar produtos, cadastrar e listar fornecedores, registrar entrada e saída de estoque, consultar saldo e registrar compras com vários itens, consultar compras em aberto e confirmar o recebimento separadamente. O estoque só é atualizado após a confirmação do recebimento.
 
 Esta versão não contém PDV, emissão fiscal, contas a pagar/receber, fechamento de caixa, controle completo de permissões ou rotina de backup validada. Não usar em vendas reais nem como banco oficial da loja.
 
@@ -53,4 +53,4 @@ O segredo de autenticação é gerado a cada inicialização do script. Ao reini
 
 ## Validação
 
-A suíte automatizada roda no GitHub Actions em Windows com Python 3.11, 3.12 e 3.13. Isso não substitui a instalação e o teste físico no computador da loja. A interface está em fase inicial de homologação.
+A suíte automatizada roda no GitHub Actions em Windows com Python 3.11, 3.12 e 3.13. O CI também verifica a sintaxe JavaScript da interface. Isso não substitui a instalação e o teste físico no computador da loja. A interface está em fase inicial de homologação.
