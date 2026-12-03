@@ -1,0 +1,53 @@
+"""Executor independente da equipe Autogestão. Backend externo é opcional e não inicia sozinho."""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from autogestao_dev_team import DevelopmentTeam
+from autogestao_groq_backend import GroqChatBackend
+from autogestao_workspace import TestRunner, WorkspaceAdapter
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Equipe de desenvolvimento Autogestão")
+    parser.add_argument("--task", required=True, help="Objetivo autorizado da tarefa")
+    parser.add_argument("--enable-groq", action="store_true",
+                        help="Habilita chamadas externas à Groq, sujeitas a limites/custos")
+    args = parser.parse_args()
+
+    root = Path(__file__).resolve().parents[1]
+    workspace = WorkspaceAdapter(root)
+    runner = TestRunner(workspace, timeout_seconds=180, isolate_as_nobody=False)
+    backend = GroqChatBackend(max_retries=2) if args.enable_groq else None
+    team = DevelopmentTeam(
+        root / "data" / "agent_tasks.sqlite3",
+        model_call=backend,
+        max_attempts=2,
+        workspace_adapter=workspace,
+        test_runner=runner,
+    )
+    if backend is None:
+        print("Backend de IA desativado. Nenhuma chamada externa foi realizada.")
+        print("Configure GROQ_API_KEY e passe --enable-groq após decisão sobre provedor e custos.")
+        return 2
+    task_id = team.enqueue(args.task, evidence=(
+        "Projeto independente SERMAX AUTOGESTÃO. Workspace restrito ao repositório atual. "
+        "Não acesse o SERMAX original, outros repositórios, credenciais ou dados reais. "
+        "Não altere workflows, infraestrutura da equipe ou arquivos de segredos."
+    ))
+    team.run_next()
+    task = team.get_task(task_id)
+    print(f"Tarefa: {task_id}\nStatus: {task['status']}")
+    if task["status"] != "completed":
+        print(task.get("error", "Tarefa não concluída."), file=sys.stderr)
+        return 1
+    print(task["result"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
