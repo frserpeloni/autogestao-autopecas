@@ -1,14 +1,15 @@
 import os
+from decimal import Decimal
 from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
-from backend.app.models import Product, User, VehicleApplication
-from backend.app.schemas import LoginRequest, ProductCreate, ProductRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.models import InventoryMovement, Product, User, VehicleApplication
+from backend.app.schemas import InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import get_current_user, issue_token, verify_password
 
-app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.2.0")
+app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.3.0")
 
 @app.on_event("startup")
 def create_development_tables():
@@ -66,3 +67,50 @@ def list_applications(product_id: int, user: User = Depends(get_current_user), d
     if product is None:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
     return list(db.scalars(select(VehicleApplication).where(VehicleApplication.company_id == user.company_id, VehicleApplication.product_id == product_id).order_by(VehicleApplication.id)))
+
+@app.post("/api/products/{product_id}/inventory/movements", response_model=InventoryMovementRead, status_code=201)
+def create_inventory_movement(product_id: int, payload: InventoryMovementCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    product = db.scalar(
+        select(Product).where(Product.id == product_id, Product.company_id == user.company_id).with_for_update()
+    )
+    if product is None:
+        raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    movements = list(db.scalars(select(InventoryMovement).where(
+        InventoryMovement.company_id == user.company_id,
+        InventoryMovement.product_id == product_id
+    )))
+    current = sum((m.quantity if m.direction == "IN" else -m.quantity for m in movements), Decimal("0"))
+    if payload.direction == "OUT" and payload.quantity > current:
+        raise HTTPException(status_code=409, detail="Estoque insuficiente para esta saída.")
+    movement = InventoryMovement(
+        company_id=user.company_id,
+        product_id=product_id,
+        created_by=user.username,
+        **payload.model_dump()
+    )
+    db.add(movement)
+    db.commit()
+    db.refresh(movement)
+    return movement
+
+@app.get("/api/products/{product_id}/stock", response_model=ProductStockRead)
+def get_product_stock(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
+    if product is None:
+        raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    movements = list(db.scalars(select(InventoryMovement).where(
+        InventoryMovement.company_id == user.company_id,
+        InventoryMovement.product_id == product_id
+    )))
+    current = sum((m.quantity if m.direction == "IN" else -m.quantity for m in movements), Decimal("0"))
+    return ProductStockRead(product_id=product.id, sku=product.sku, description=product.description, unit=product.unit, quantity=current)
+
+@app.get("/api/products/{product_id}/inventory/movements", response_model=list[InventoryMovementRead])
+def list_inventory_movements(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
+    if product is None:
+        raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    return list(db.scalars(select(InventoryMovement).where(
+        InventoryMovement.company_id == user.company_id,
+        InventoryMovement.product_id == product_id
+    ).order_by(InventoryMovement.id)))
