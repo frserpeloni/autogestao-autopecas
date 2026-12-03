@@ -149,6 +149,39 @@ class ProductApiTests(unittest.TestCase):
         stock_after = self.client.get(f"/api/products/{product.json()['id']}/stock", headers=headers)
         self.assertEqual(stock_after.json()["quantity"], "5.000")
 
+    def test_purchase_with_multiple_items_receives_all_products(self):
+        headers = self.tokens["empresa-a"]
+        supplier = self.client.post("/api/suppliers", headers=headers, json={
+            "name":"Fornecedor Compra Multipla"
+        })
+        self.assertEqual(supplier.status_code, 201, supplier.text)
+        products = []
+        for sku in ("COMPRA-MULTI-01", "COMPRA-MULTI-02"):
+            response = self.client.post("/api/products", headers=headers, json={
+                "sku":sku,"description":"Produto " + sku
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+            products.append(response.json())
+        purchase = self.client.post("/api/purchases", headers=headers, json={
+            "supplier_id":supplier.json()["id"],
+            "number":"PED-MULTI-001",
+            "items":[
+                {"product_id":products[0]["id"],"quantity":"2.000","unit_cost":"5.0000"},
+                {"product_id":products[1]["id"],"quantity":"3.000","unit_cost":"7.0000"}
+            ]
+        })
+        self.assertEqual(purchase.status_code, 201, purchase.text)
+        self.assertEqual(len(purchase.json()["items"]), 2)
+        received = self.client.post(
+            f"/api/purchases/{purchase.json()['id']}/receive", headers=headers
+        )
+        self.assertEqual(received.status_code, 200, received.text)
+        for product, expected in zip(products, ("2.000", "3.000")):
+            stock = self.client.get(
+                f"/api/products/{product['id']}/stock", headers=headers
+            )
+            self.assertEqual(stock.json()["quantity"], expected)
+
     def test_purchase_requires_at_least_one_item(self):
         headers = self.tokens["empresa-a"]
         supplier = self.client.post("/api/suppliers", headers=headers, json={
