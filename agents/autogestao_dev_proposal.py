@@ -8,7 +8,7 @@ import tempfile
 from dataclasses import dataclass
 from typing import Any
 
-from autogestao_workspace import MAX_FILE_BYTES, WorkspaceAdapter, WorkspaceError
+from agents.autogestao_workspace import MAX_FILE_BYTES, WorkspaceAdapter, WorkspaceError
 
 MAX_PROPOSAL_BYTES = 2_000_000
 MAX_FILES = 10
