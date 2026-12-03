@@ -164,6 +164,82 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
 
+    def test_concurrent_stock_out_cannot_make_stock_negative(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        headers = self.tokens["empresa-a"]
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"ESTOQUE-CONCORRENTE-01","description":"Produto para teste concorrente"
+        })
+        self.assertEqual(product.status_code, 201, product.text)
+        product_id = product.json()["id"]
+        incoming = self.client.post(
+            f"/api/products/{product_id}/inventory/movements",
+            headers=headers,
+            json={"direction":"IN","quantity":"1.000","unit_cost":"2.0000"}
+        )
+        self.assertEqual(incoming.status_code, 201, incoming.text)
+
+        barrier = Barrier(2)
+        def attempt_out():
+            barrier.wait(timeout=10)
+            return self.client.post(
+                f"/api/products/{product_id}/inventory/movements",
+                headers=headers,
+                json={"direction":"OUT","quantity":"1.000"}
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(lambda _: attempt_out(), range(2)))
+
+        self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "0.000")
+        movements = self.client.get(
+            f"/api/products/{product_id}/inventory/movements", headers=headers
+        )
+        outgoing = [item for item in movements.json() if item["direction"] == "OUT"]
+        self.assertEqual(len(outgoing), 1)
+
+    def test_concurrent_purchase_receipt_creates_stock_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        headers = self.tokens["empresa-a"]
+        supplier = self.client.post("/api/suppliers", headers=headers, json={
+            "name":"Fornecedor Concorrência"
+        })
+        self.assertEqual(supplier.status_code, 201, supplier.text)
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"COMPRA-CONCORRENTE-01","description":"Produto compra concorrente"
+        })
+        self.assertEqual(product.status_code, 201, product.text)
+        purchase = self.client.post("/api/purchases", headers=headers, json={
+            "supplier_id":supplier.json()["id"],
+            "number":"PED-CONCORRENTE-001",
+            "items":[{"product_id":product.json()["id"],"quantity":"4.000","unit_cost":"3.0000"}]
+        })
+        self.assertEqual(purchase.status_code, 201, purchase.text)
+        purchase_id = purchase.json()["id"]
+        barrier = Barrier(2)
+
+        def attempt_receive():
+            barrier.wait(timeout=10)
+            return self.client.post(f"/api/purchases/{purchase_id}/receive", headers=headers)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(lambda _: attempt_receive(), range(2)))
+
+        self.assertEqual(sorted(response.status_code for response in responses), [200, 409])
+        stock = self.client.get(f"/api/products/{product.json()['id']}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "4.000")
+        movements = self.client.get(
+            f"/api/products/{product.json()['id']}/inventory/movements", headers=headers
+        )
+        self.assertEqual(len(movements.json()), 1)
+
+
 
 if __name__ == "__main__":
     unittest.main()
