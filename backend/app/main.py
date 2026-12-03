@@ -209,6 +209,15 @@ def create_purchase(payload: PurchaseCreate, user: User = Depends(get_current_us
     db.refresh(purchase)
     return _purchase_payload(purchase, db)
 
+
+@app.get("/api/purchases", response_model=list[PurchaseRead])
+def list_purchases(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    purchases = list(db.scalars(select(Purchase).where(
+        Purchase.company_id == user.company_id
+    ).order_by(Purchase.id.desc())))
+    return [_purchase_payload(purchase, db) for purchase in purchases]
+
+
 @app.get("/api/purchases/{purchase_id}", response_model=PurchaseRead)
 def get_purchase(purchase_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     purchase = db.scalar(select(Purchase).where(
