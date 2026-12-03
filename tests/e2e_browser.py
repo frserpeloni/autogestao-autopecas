@@ -109,7 +109,7 @@ def main():
                 page.get_by_text("Compra E2E-PED-001 salva em aberto").wait_for()
                 page.get_by_role("button", name="Confirmar recebimento").click()
                 page.get_by_text("Compra E2E-PED-001 recebida. Estoque atualizado.").wait_for()
-                page.get_by_text("Recebida").wait_for()
+                page.get_by_role("cell", name="Recebida").wait_for()
 
                 page.reload(wait_until="networkidle")
                 page.locator("#app-panel").wait_for(state="visible")
@@ -118,7 +118,7 @@ def main():
                 page.get_by_text("Saldo: 12.000 UN").wait_for()
                 page.get_by_role("button", name="Compras").click()
                 page.get_by_role("cell", name="E2E-PED-001").wait_for()
-                page.get_by_text("Recebida").wait_for()
+                page.get_by_role("cell", name="Recebida").wait_for()
                 browser.close()
         finally:
             server.terminate()
