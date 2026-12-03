@@ -1,4 +1,6 @@
 from datetime import datetime
+from decimal import Decimal
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class LoginRequest(BaseModel):
@@ -47,3 +49,24 @@ class VehicleApplicationRead(VehicleApplicationCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
     product_id: int
+
+class InventoryMovementCreate(BaseModel):
+    direction: Literal["IN", "OUT"]
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    unit_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=500)
+
+class InventoryMovementRead(InventoryMovementCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int
+    created_by: str
+    created_at: datetime
+
+class ProductStockRead(BaseModel):
+    product_id: int
+    sku: str
+    description: str
+    unit: str
+    quantity: Decimal
