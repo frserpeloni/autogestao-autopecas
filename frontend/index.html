@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SERMAX AUTOGESTÃO</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header><div><small>SISTEMA DE GESTÃO AUTOMOTIVA</small><h1>SERMAX <span>AUTOGESTÃO</span></h1></div><button id="logout" class="secondary hidden">Sair</button></header>
+    <section id="login-panel" class="panel login">
+      <h2>Acesso ao sistema</h2>
+      <form id="login-form"><label>Empresa / Código<input name="company_id" required value="tiger"></label><label>Usuário<input name="username" required value="admin"></label><label>Senha<input name="password" type="password" required></label><button>Entrar</button></form>
+      <p class="hint">Acesso inicial definido pelo administrador do sistema.</p>
+    </section>
+    <section id="app-panel" class="hidden">
+      <nav><button data-tab="products" class="active">Produtos</button><button data-tab="stock">Estoque</button><button data-tab="suppliers">Fornecedores</button><button data-tab="purchases">Compras</button></nav>
+      <div id="notice" role="status"></div>
+      <section id="tab-products" class="panel tab">
+        <h2>Cadastro de produtos</h2><form id="product-form" class="form-grid">
+          <label>SKU / Código<input name="sku" required></label><label>Código de barras<input name="barcode"></label><label>Descrição<input name="description" required></label><label>Marca<input name="brand"></label><label>Código fabricante<input name="manufacturer_code"></label><label>OEM<input name="oem_code"></label><label>Categoria<input name="category"></label><label>Unidade<input name="unit" value="UN"></label><button>Cadastrar produto</button>
+        </form><h3>Produtos cadastrados</h3><div class="table-wrap"><table><thead><tr><th>SKU</th><th>Descrição</th><th>Marca</th><th>Unidade</th></tr></thead><tbody id="products-list"></tbody></table></div>
+      </section>
+      <section id="tab-stock" class="panel tab hidden"><h2>Movimentação de estoque</h2><form id="stock-form" class="form-grid">
+        <label>Produto<select name="product_id" id="stock-product" required></select></label><label>Movimento<select name="direction"><option value="IN">Entrada</option><option value="OUT">Saída</option></select></label><label>Quantidade<input name="quantity" type="number" min="0.001" step="0.001" required></label><label>Custo unitário<input name="unit_cost" type="number" min="0" step="0.0001"></label><label>Referência<input name="reference"></label><button>Registrar movimento</button>
+      </form><h3>Saldo atual</h3><div id="stock-result" class="result">Selecione um produto.</div></section>
+      <section id="tab-suppliers" class="panel tab hidden"><h2>Fornecedores</h2><form id="supplier-form" class="form-grid"><label>Nome<input name="name" required></label><label>CNPJ / CPF<input name="document"></label><label>Telefone<input name="phone"></label><button>Cadastrar fornecedor</button></form><h3>Lista de fornecedores</h3><div class="table-wrap"><table><thead><tr><th>Nome</th><th>Documento</th><th>Telefone</th></tr></thead><tbody id="suppliers-list"></tbody></table></div></section>
+      <section id="tab-purchases" class="panel tab hidden"><h2>Nova compra</h2><form id="purchase-form" class="form-grid"><label>Fornecedor<select name="supplier_id" id="purchase-supplier" required></select></label><label>Número do pedido<input name="number" required></label><label>Produto<select name="product_id" id="purchase-product" required></select></label><label>Quantidade<input name="quantity" type="number" min="0.001" step="0.001" required></label><label>Custo unitário<input name="unit_cost" type="number" min="0" step="0.0001" required></label><button>Registrar compra</button></form><p class="hint">Cada registro desta tela contém um item. O recebimento adiciona a quantidade ao estoque.</p><div id="purchase-result" class="result"></div></section>
+    </section>
+    <footer>Versão de homologação. Não usar para vendas reais ou emissão fiscal.</footer>
+  </main><script src="/app.js"></script>
+</body></html>
