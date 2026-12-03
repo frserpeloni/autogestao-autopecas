@@ -11,7 +11,7 @@ Esta versão não contém PDV, emissão fiscal, contas a pagar/receber, fechamen
 Na pasta do projeto, execute:
 
 ```powershell
-.\\scripts\\package_windows.ps1
+.\scripts\package_windows.ps1
 ```
 
 O arquivo será gerado em `dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip`. O pacote exclui `.git`, ambientes virtuais, banco local e pastas de cache. A preparação do ambiente e a instalação das dependências continuam sendo feitas no computador de homologação.
