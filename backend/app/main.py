@@ -1,41 +1,34 @@
 import os
-
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
 from backend.app.database import Base, engine, get_db
-from backend.app.models import Product
-from backend.app.schemas import ProductCreate, ProductRead
+from backend.app.models import Product, User, VehicleApplication
+from backend.app.schemas import LoginRequest, ProductCreate, ProductRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.security import get_current_user, issue_token, verify_password
 
-app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.1.0")
-
+app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.2.0")
 
 @app.on_event("startup")
 def create_development_tables():
     if os.getenv("AUTOGESTAO_AUTO_CREATE_SCHEMA", "true").lower() == "true":
         Base.metadata.create_all(bind=engine)
 
-
-def get_company_id(x_company_id: str = Header(..., min_length=1, max_length=64)) -> str:
-    # Identificador de escopo para desenvolvimento. Autenticação real será implementada
-    # antes de qualquer uso com dados comerciais ou exposição em rede.
-    return x_company_id.strip()
-
-
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "autogestao-api"}
 
+@app.post("/api/auth/login", response_model=TokenRead)
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.company_id == payload.company_id, User.username == payload.username, User.active.is_(True)))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Usuário ou senha inválidos.")
+    return TokenRead(access_token=issue_token(user), expires_in=3600)
 
 @app.post("/api/products", response_model=ProductRead, status_code=201)
-def create_product(
-    payload: ProductCreate,
-    company_id: str = Depends(get_company_id),
-    db: Session = Depends(get_db),
-):
-    product = Product(company_id=company_id, **payload.model_dump())
+def create_product(payload: ProductCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    product = Product(company_id=user.company_id, **payload.model_dump())
     db.add(product)
     try:
         db.commit()
@@ -45,26 +38,31 @@ def create_product(
     db.refresh(product)
     return product
 
-
 @app.get("/api/products", response_model=list[ProductRead])
-def list_products(
-    company_id: str = Depends(get_company_id),
-    db: Session = Depends(get_db),
-):
-    statement = select(Product).where(Product.company_id == company_id).order_by(Product.id)
-    return list(db.scalars(statement))
-
+def list_products(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return list(db.scalars(select(Product).where(Product.company_id == user.company_id).order_by(Product.id)))
 
 @app.get("/api/products/{product_id}", response_model=ProductRead)
-def get_product(
-    product_id: int,
-    company_id: str = Depends(get_company_id),
-    db: Session = Depends(get_db),
-):
-    statement = select(Product).where(
-        Product.id == product_id, Product.company_id == company_id
-    )
-    product = db.scalar(statement)
+def get_product(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
     if product is None:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
     return product
+
+@app.post("/api/products/{product_id}/applications", response_model=VehicleApplicationRead, status_code=201)
+def add_application(product_id: int, payload: VehicleApplicationCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
+    if product is None:
+        raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    application = VehicleApplication(company_id=user.company_id, product_id=product_id, **payload.model_dump())
+    db.add(application)
+    db.commit()
+    db.refresh(application)
+    return application
+
+@app.get("/api/products/{product_id}/applications", response_model=list[VehicleApplicationRead])
+def list_applications(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
+    if product is None:
+        raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    return list(db.scalars(select(VehicleApplication).where(VehicleApplication.company_id == user.company_id, VehicleApplication.product_id == product_id).order_by(VehicleApplication.id)))
