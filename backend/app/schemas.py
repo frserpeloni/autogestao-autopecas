@@ -70,3 +70,40 @@ class ProductStockRead(BaseModel):
     description: str
     unit: str
     quantity: Decimal
+
+class SupplierCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    document: str | None = Field(default=None, max_length=24)
+    phone: str | None = Field(default=None, max_length=30)
+
+class SupplierRead(SupplierCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    active: bool
+
+class PurchaseItemCreate(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    unit_cost: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
+
+class PurchaseCreate(BaseModel):
+    supplier_id: int = Field(gt=0)
+    number: str = Field(min_length=1, max_length=40)
+    notes: str | None = Field(default=None, max_length=500)
+    items: list[PurchaseItemCreate] = Field(min_length=1, max_length=500)
+
+class PurchaseItemRead(PurchaseItemCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+
+class PurchaseRead(BaseModel):
+    id: int
+    supplier_id: int
+    number: str
+    status: str
+    notes: str | None
+    created_by: str
+    received_by: str | None
+    created_at: datetime
+    received_at: datetime | None
+    items: list[PurchaseItemRead]
