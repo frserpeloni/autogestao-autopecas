@@ -7,9 +7,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from autogestao_dev_team import DevelopmentTeam
-from autogestao_groq_backend import GroqChatBackend
-from autogestao_workspace import TestRunner, WorkspaceAdapter
+from agents.autogestao_dev_team import DevelopmentTeam
+from agents.autogestao_groq_backend import GroqChatBackend
+from agents.autogestao_workspace import TestRunner, WorkspaceAdapter
 
 
 def main() -> int:
