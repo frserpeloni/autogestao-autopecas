@@ -114,7 +114,6 @@ def main():
                 page.reload(wait_until="networkidle")
                 page.locator("#app-panel").wait_for(state="visible")
                 page.get_by_role("button", name="Estoque").click()
-                page.locator("#stock-product").select_option(label="E2E-PROD-001 · Produto E2E")
                 page.get_by_text("Saldo: 12.000 UN").wait_for()
                 page.get_by_role("button", name="Compras").click()
                 page.get_by_role("cell", name="E2E-PED-001").wait_for()
