@@ -1,2 +1,1 @@
-# Ferramentas opcionais de desenvolvimento
-pytest>=8.0,<10
+# Nenhuma dependência externa necessária para a suíte unittest inicial.
