@@ -135,6 +135,10 @@ class ProductApiTests(unittest.TestCase):
         })
         self.assertEqual(purchase.status_code, 201, purchase.text)
         purchase_id = purchase.json()["id"]
+        pending = self.client.get("/api/purchases", headers=headers)
+        self.assertEqual(pending.status_code, 200, pending.text)
+        pending_item = next(item for item in pending.json() if item["id"] == purchase_id)
+        self.assertEqual(pending_item["status"], "OPEN")
         received = self.client.post(f"/api/purchases/{purchase_id}/receive", headers=headers)
         self.assertEqual(received.status_code, 200, received.text)
         self.assertEqual(received.json()["status"], "RECEIVED")
