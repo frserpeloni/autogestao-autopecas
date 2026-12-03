@@ -1,17 +1,22 @@
 from datetime import datetime, timezone
-
 from sqlalchemy import Boolean, DateTime, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
-
 from backend.app.database import Base
 
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("company_id", "username", name="uq_users_company_username"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    username: Mapped[str] = mapped_column(String(80), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    role: Mapped[str] = mapped_column(String(30), nullable=False, default="operator")
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 class Product(Base):
     __tablename__ = "products"
-    __table_args__ = (
-        UniqueConstraint("company_id", "sku", name="uq_products_company_sku"),
-    )
-
+    __table_args__ = (UniqueConstraint("company_id", "sku", name="uq_products_company_sku"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     sku: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -20,9 +25,20 @@ class Product(Base):
     brand: Mapped[str | None] = mapped_column(String(120), nullable=True)
     manufacturer_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
     oem_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    category: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    subcategory: Mapped[str | None] = mapped_column(String(100), nullable=True)
     unit: Mapped[str] = mapped_column(String(12), nullable=False, default="UN")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-        default=lambda: datetime.now(timezone.utc)
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+class VehicleApplication(Base):
+    __tablename__ = "vehicle_applications"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    vehicle_make: Mapped[str] = mapped_column(String(80), nullable=False)
+    vehicle_model: Mapped[str] = mapped_column(String(100), nullable=False)
+    year_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    year_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    engine: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
