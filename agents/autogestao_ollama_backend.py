@@ -27,7 +27,7 @@ class OllamaChatBackend:
             "AUTOGESTAO_OLLAMA_URL", "http://127.0.0.1:11434"
         )).rstrip("/")
         self.model = (model or os.environ.get(
-            "AUTOGESTAO_OLLAMA_MODEL", "qwen2.5:7b"
+            "AUTOGESTAO_OLLAMA_MODEL", "qwen2.5:3b"
         )).strip()
         self.timeout_seconds = max(10, min(int(timeout_seconds), 600))
         parsed = urlparse(self.base_url)
