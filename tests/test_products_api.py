@@ -88,5 +88,69 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
 
+    def test_inventory_movements_and_prevent_negative_stock(self):
+        headers = self.tokens["empresa-a"]
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"ESTOQUE-BASE-01","description":"Filtro de óleo"
+        })
+        product_id = product.json()["id"]
+        incoming = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"IN","quantity":"10.000","unit_cost":"12.5000"
+        })
+        self.assertEqual(incoming.status_code, 201, incoming.text)
+        outgoing = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"OUT","quantity":"3.000"
+        })
+        self.assertEqual(outgoing.status_code, 201, outgoing.text)
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "7.000")
+        denied = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"OUT","quantity":"8.000"
+        })
+        self.assertEqual(denied.status_code, 409)
+
+    def test_purchase_receipt_updates_stock_once(self):
+        headers = self.tokens["empresa-a"]
+        supplier = self.client.post("/api/suppliers", headers=headers, json={
+            "name":"Distribuidora Teste","document":"123"
+        })
+        self.assertEqual(supplier.status_code, 201, supplier.text)
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"COMPRA-001","description":"Filtro de ar"
+        })
+        self.assertEqual(product.status_code, 201, product.text)
+        purchase = self.client.post("/api/purchases", headers=headers, json={
+            "supplier_id":supplier.json()["id"],
+            "number":"PED-TESTE-001",
+            "items":[{"product_id":product.json()["id"],"quantity":"5.000","unit_cost":"8.2500"}]
+        })
+        self.assertEqual(purchase.status_code, 201, purchase.text)
+        purchase_id = purchase.json()["id"]
+        received = self.client.post(f"/api/purchases/{purchase_id}/receive", headers=headers)
+        self.assertEqual(received.status_code, 200, received.text)
+        self.assertEqual(received.json()["status"], "RECEIVED")
+        stock = self.client.get(f"/api/products/{product.json()['id']}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "5.000")
+        duplicate = self.client.post(f"/api/purchases/{purchase_id}/receive", headers=headers)
+        self.assertEqual(duplicate.status_code, 409)
+        stock_after = self.client.get(f"/api/products/{product.json()['id']}/stock", headers=headers)
+        self.assertEqual(stock_after.json()["quantity"], "5.000")
+
+    def test_purchase_cannot_use_other_company_supplier_or_product(self):
+        headers_a = self.tokens["empresa-a"]
+        headers_b = self.tokens["empresa-b"]
+        supplier = self.client.post("/api/suppliers", headers=headers_b, json={"name":"Fornecedor B"})
+        product = self.client.post("/api/products", headers=headers_b, json={
+            "sku":"PROD-B-01","description":"Produto B"
+        })
+        response = self.client.post("/api/purchases", headers=headers_a, json={
+            "supplier_id":supplier.json()["id"],
+            "number":"PED-ISOLAMENTO-01",
+            "items":[{"product_id":product.json()["id"],"quantity":"1.000","unit_cost":"1.0000"}]
+        })
+        self.assertEqual(response.status_code, 404)
+
+
+
 if __name__ == "__main__":
     unittest.main()
