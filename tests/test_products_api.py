@@ -35,6 +35,8 @@ class ProductApiTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.client.__exit__(None, None, None)
+        from backend.app.database import engine
+        engine.dispose()
         cls.temp.cleanup()
         for key in ("AUTOGESTAO_DATABASE_URL","AUTOGESTAO_AUTO_CREATE_SCHEMA","AUTOGESTAO_AUTH_SECRET"):
             os.environ.pop(key, None)
