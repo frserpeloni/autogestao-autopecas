@@ -18,7 +18,7 @@ Papéis preservados: analista, pesquisador, programador e testador. A coordenaç
 A partir da raiz do repositório, após preparar o ambiente:
 
 ```powershell
-python -m unittest discover -s agents/tests -v
+python -m unittest discover -s tests -v
 ```
 
 O executor com Groq exige uma decisão separada sobre provedor, chave e custos.
