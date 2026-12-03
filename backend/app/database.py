@@ -9,7 +9,7 @@ if DATABASE_URL.startswith("sqlite:///./"):
     Path("data").mkdir(exist_ok=True)
 
 _connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=_connect_args, pool_pre_ping=True)
+engine = create_engine(DATABASE_URL, connect_args=({**_connect_args, "timeout": 30} if DATABASE_URL.startswith("sqlite") else _connect_args), pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
