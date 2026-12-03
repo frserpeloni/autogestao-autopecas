@@ -1,0 +1,2 @@
+# Ferramentas opcionais de desenvolvimento
+pytest>=8.0,<10
