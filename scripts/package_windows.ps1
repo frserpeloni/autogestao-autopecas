@@ -9,8 +9,18 @@ New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 
 try {
     Get-ChildItem -LiteralPath $Root -Force |
-        Where-Object { $_.Name -notin @(".git", ".venv", "data", "dist", "__pycache__", "node_modules") } |
+        Where-Object { $_.Name -notin @(".git", ".venv", "data", "dist", "__pycache__", "node_modules", ".pytest_cache") } |
         ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Stage -Recurse -Force }
+
+    # Remove generated Python and test caches at every nesting level.
+    Get-ChildItem -LiteralPath $Stage -Directory -Recurse -Force |
+        Where-Object { $_.Name -in @("__pycache__", ".pytest_cache", ".mypy_cache") } |
+        Sort-Object { $_.FullName.Length } -Descending |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+
+    Get-ChildItem -LiteralPath $Stage -File -Recurse -Force |
+        Where-Object { $_.Extension -in @(".pyc", ".pyo") } |
+        Remove-Item -Force
 
     if (Test-Path $Zip) { Remove-Item -LiteralPath $Zip -Force }
     Compress-Archive -Path (Join-Path $Stage "*") -DestinationPath $Zip -CompressionLevel Optimal
