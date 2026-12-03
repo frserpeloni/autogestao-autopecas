@@ -41,6 +41,15 @@ class ProductApiTests(unittest.TestCase):
         for key in ("AUTOGESTAO_DATABASE_URL","AUTOGESTAO_AUTO_CREATE_SCHEMA","AUTOGESTAO_AUTH_SECRET"):
             os.environ.pop(key, None)
 
+    def test_web_interface_is_served(self):
+        page = self.client.get("/")
+        script = self.client.get("/app.js")
+        styles = self.client.get("/style.css")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("SERMAX AUTOGESTÃO", page.text)
+        self.assertEqual(script.status_code, 200)
+        self.assertEqual(styles.status_code, 200)
+
     def test_products_require_authentication(self):
         response = self.client.get("/api/products")
         self.assertEqual(response.status_code, 401)
