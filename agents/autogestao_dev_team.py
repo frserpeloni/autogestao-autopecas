@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
 
-from autogestao_dev_proposal import (
+from agents.autogestao_dev_proposal import (
     ProposalError, apply_and_test_proposal, parse_proposal, preview_proposal,
 )
 
