@@ -16,3 +16,17 @@ Produtos têm categoria, subcategoria, SKU, EAN/código de barras, marca, códig
 
 ## Limites atuais
 Ainda não há gestão de sessões/revogação de tokens, recuperação de senha, RBAC completo, auditoria de alterações, migrations Alembic ou testes em PostgreSQL. A autenticação e o catálogo estão em fase inicial de desenvolvimento, não homologados para produção.
+
+
+## Banco de dados e migrações
+As alterações de estrutura são versionadas em `database/migrations`. Depois de preparar o ambiente, executar `.\scripts\migrate_database.ps1`. Não executar migrações em banco com dados reais sem backup validado.
+
+## Criar o primeiro administrador no PowerShell
+Defina as variáveis somente na sessão local, sem gravá-las no Git:
+```powershell
+$env:AUTOGESTAO_BOOTSTRAP_COMPANY = "tiger-auto-pecas"
+$env:AUTOGESTAO_BOOTSTRAP_USERNAME = "admin"
+$env:AUTOGESTAO_BOOTSTRAP_PASSWORD = Read-Host "Senha forte do administrador" -AsSecureString
+$env:AUTOGESTAO_AUTH_SECRET = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+```
+O script atual lê a senha como texto de ambiente, portanto a conversão do SecureString ainda precisa ser feita antes da execução. Não executar este exemplo incompleto como comando final. A preparação do bootstrap interativo será ajustada antes de uso.
