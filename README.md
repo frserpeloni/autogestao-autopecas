@@ -4,6 +4,8 @@ Sistema de gestão comercial para lojas de autopeças. Primeira implantação pl
 
 ## Estado do projeto
 
+Branch de trabalho: `develop`. A equipe de agentes adaptada e os testes iniciais estão versionados. A validação local no Windows ainda está pendente.
+
 Projeto em implantação técnica inicial. Este repositório é independente do SERMAX e do AndroidForge.
 
 ## Arquitetura aprovada
