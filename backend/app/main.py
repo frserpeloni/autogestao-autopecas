@@ -1,7 +1,7 @@
 import os
 from decimal import Decimal
 from fastapi import Depends, FastAPI, HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
@@ -70,11 +70,22 @@ def list_applications(product_id: int, user: User = Depends(get_current_user), d
 
 @app.post("/api/products/{product_id}/inventory/movements", response_model=InventoryMovementRead, status_code=201)
 def create_inventory_movement(product_id: int, payload: InventoryMovementCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    product = db.scalar(
-        select(Product).where(Product.id == product_id, Product.company_id == user.company_id).with_for_update()
+    # Acquire a write lock on the product row before reading its ledger.
+    # UPDATE ... SET id=id serializes concurrent movements in SQLite and
+    # retains row-level locking semantics in PostgreSQL.
+    locked = db.execute(
+        update(Product)
+        .where(Product.id == product_id, Product.company_id == user.company_id)
+        .values(id=Product.id)
+        .execution_options(synchronize_session=False)
     )
-    if product is None:
+    if locked.rowcount != 1:
+        db.rollback()
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    product = db.scalar(select(Product).where(
+        Product.id == product_id,
+        Product.company_id == user.company_id
+    ))
     movements = list(db.scalars(select(InventoryMovement).where(
         InventoryMovement.company_id == user.company_id,
         InventoryMovement.product_id == product_id
