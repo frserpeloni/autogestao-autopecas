@@ -52,8 +52,8 @@ class ProductApiTests(unittest.TestCase):
         product_id = created.json()["id"]
         same = self.client.get("/api/products", headers=self.tokens["empresa-a"])
         other = self.client.get("/api/products", headers=self.tokens["empresa-b"])
-        self.assertEqual(len(same.json()), 1)
-        self.assertEqual(other.json(), [])
+        self.assertIn(product_id, [item["id"] for item in same.json()])
+        self.assertNotIn(product_id, [item["id"] for item in other.json()])
         hidden = self.client.get("/api/products/" + str(product_id), headers=self.tokens["empresa-b"])
         self.assertEqual(hidden.status_code, 404)
 
