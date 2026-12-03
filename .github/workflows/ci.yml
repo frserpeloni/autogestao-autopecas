@@ -25,27 +25,56 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Validate PowerShell scripts
+        shell: pwsh
+        run: |
+          $scripts = @(
+            "scripts/setup_windows.ps1",
+            "scripts/start_windows.ps1",
+            "scripts/package_windows.ps1"
+          )
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $script),
+              [ref]$tokens,
+              [ref]$parseErrors
+            ) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+              $parseErrors | ForEach-Object { Write-Error $_ }
+              exit 1
+            }
+          }
       - name: Create isolated virtual environment
         shell: pwsh
         run: |
           python -m venv .venv
-          .\.venv\Scripts\python.exe -m pip install --upgrade pip
-          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+          .\\.venv\\Scripts\\python.exe -m pip install --upgrade pip
+          .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt
       - name: Validate frontend JavaScript
         shell: pwsh
         run: node --check frontend/app.js
       - name: Compile Python sources
         shell: pwsh
         run: |
-          .\.venv\Scripts\python.exe -m compileall -q backend agents tests scripts
+          .\\.venv\\Scripts\\python.exe -m compileall -q backend agents tests scripts
       - name: Run automated tests
         shell: pwsh
         env:
           AUTOGESTAO_ENV: test
           AUTOGESTAO_AUTH_SECRET: ci-test-secret-not-for-production
         run: |
-          .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+          .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -v
       - name: Validate Alembic migration history
         shell: pwsh
         run: |
-          .\.venv\Scripts\python.exe -m alembic history
+          .\\.venv\\Scripts\\python.exe -m alembic history
+      - name: Apply Alembic migrations to a clean database
+        shell: pwsh
+        run: |
+          $databasePath = Join-Path $env:RUNNER_TEMP "autogestao-migration-ci.sqlite3"
+          $databaseUri = "sqlite:///" + $databasePath.Replace("\\", "/")
+          $env:AUTOGESTAO_DATABASE_URL = $databaseUri
+          .\\.venv\\Scripts\\python.exe -m alembic upgrade head
+          .\\.venv\\Scripts\\python.exe -m alembic current
