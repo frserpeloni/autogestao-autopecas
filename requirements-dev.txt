@@ -1,1 +1,1 @@
-# Nenhuma dependência externa necessária para a suíte unittest inicial.
+-r requirements.txt
