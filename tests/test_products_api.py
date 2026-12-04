@@ -503,7 +503,8 @@ class ProductApiTests(unittest.TestCase):
 
         with SessionLocal() as db:
             db.add(User(company_id="empresa-relatorio", username="admin",
-                        password_hash=hash_password("senha-relatorio"), role="admin"))
+                        password_hash=hash_password("senha-relatorio"), role="admin",
+                        discount_limit_pct=20))
             db.commit()
         login = self.client.post("/api/auth/login", json={
             "company_id":"empresa-relatorio","username":"admin","password":"senha-relatorio"
