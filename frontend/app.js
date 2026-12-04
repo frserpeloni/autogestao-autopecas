@@ -1,4 +1,4 @@
-const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,registerId:null,posCart:[],sales:[]};
+const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,registerId:null,posCart:[],sales:[],payables:[]};
 const $=s=>document.querySelector(s);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
 async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.detail||"Falha na operação ("+r.status+")");return data}
@@ -200,6 +200,23 @@ $("#cash-movement-form").addEventListener("submit",async e=>{
 });
 
 
+function localDateISO(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
+
+function printPayables(){
+ const rows=state.payables||[];
+ const today=localDateISO();
+ const body=rows.map(p=>{
+  const overdue=p.status==="OPEN"&&p.due_date<today;
+  const status=overdue?"Vencido":p.status==="OPEN"?"Em aberto":p.status==="PAID"?"Pago":"Cancelado";
+  return "<tr><td>"+esc(p.due_date)+"</td><td>"+esc(p.supplier_name)+"</td><td>"+esc(p.description)+"</td><td>"+esc(p.document_number||"")+"</td><td>"+money(p.amount)+"</td><td>"+esc(status)+"</td><td>"+esc(p.payment_method||"")+"</td></tr>";
+ }).join("");
+ const popup=window.open("","_blank","width=1000,height=720");
+ if(!popup){notice("O navegador bloqueou a janela de impressão. Autorize pop-ups para este sistema.",true);return;}
+ popup.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Contas a pagar</title><style>body{font:12px Arial,sans-serif;margin:24px;color:#111}h1,p{text-align:center}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #bbb;padding:7px;text-align:left}th{background:#eee}.value{text-align:right}@media print{button{display:none}}</style></head><body><h1>SERMAX AUTOGESTÃO</h1><h2>Relatório de contas a pagar</h2><p>Emitido em '+esc(today)+'</p><table><thead><tr><th>Vencimento</th><th>Fornecedor</th><th>Descrição</th><th>Documento</th><th>Valor</th><th>Status</th><th>Pagamento</th></tr></thead><tbody>'+body+'</tbody></table><p>'+rows.length+' título(s) listado(s).</p><button onclick="window.print()">Imprimir</button></body></html>');
+ popup.document.close();popup.focus();
+}
+$("#payable-print").addEventListener("click",printPayables);
+
 async function loadPayables(filters={}){
  try{
   const query=new URLSearchParams();
@@ -207,7 +224,8 @@ async function loadPayables(filters={}){
   if(filters.due_from)query.set("due_from",filters.due_from);
   if(filters.due_to)query.set("due_to",filters.due_to);
   const rows=await api("/api/finance/payables?"+query.toString());
-  const today=new Date().toLocaleDateString("en-CA");
+  state.payables=rows;
+  const today=localDateISO();
   const totals=rows.reduce((sum,p)=>{
    const amount=Number(p.amount||0);
    if(p.status==="OPEN"){sum.open+=amount;if(p.due_date<today)sum.overdue+=amount;}
