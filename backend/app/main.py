@@ -487,7 +487,16 @@ def create_cash_movement(register_id: int, payload: CashMovementCreate, user: Us
 
 @app.post("/api/cash-registers/{register_id}/close")
 def close_cash_register(register_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    register = _cash_register_or_404(register_id, user, db)
+    claim = db.execute(update(CashRegister).where(
+        CashRegister.id == register_id, CashRegister.company_id == user.company_id,
+        CashRegister.status == "OPEN"
+    ).values(status="CLOSING").execution_options(synchronize_session=False))
+    if claim.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Caixa já fechado ou em processo de fechamento.")
+    register = db.scalar(select(CashRegister).where(
+        CashRegister.id == register_id, CashRegister.company_id == user.company_id
+    ))
     sales = list(db.scalars(select(Sale).where(
         Sale.company_id == user.company_id, Sale.register_id == register.id, Sale.status == "COMPLETED"
     )))
@@ -521,11 +530,18 @@ def create_sale(payload: SaleCreate, user: User = Depends(get_current_user), db:
     if existing is not None:
         return _sale_payload(existing, db)
 
+    register_claim = db.execute(update(CashRegister).where(
+        CashRegister.company_id == user.company_id, CashRegister.status == "OPEN"
+    ).values(id=CashRegister.id).execution_options(synchronize_session=False))
+    if register_claim.rowcount < 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Abra o caixa antes de registrar vendas.")
     register = db.scalar(select(CashRegister).where(
         CashRegister.company_id == user.company_id, CashRegister.status == "OPEN"
     ).order_by(CashRegister.id.desc()))
     if register is None:
-        raise HTTPException(status_code=409, detail="Abra o caixa antes de registrar vendas.")
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Caixa indisponível.")
 
     product_ids = sorted({item.product_id for item in payload.items})
     products = {}
