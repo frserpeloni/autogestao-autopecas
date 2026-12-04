@@ -603,6 +603,25 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(paid.json()["payment_method"], "PIX")
         duplicate = self.client.post(f"/api/finance/payables/{item['id']}/pay", headers=headers, json={"payment_method":"PIX"})
         self.assertEqual(duplicate.status_code, 409)
+        invalid_payment = self.client.post(
+            f"/api/finance/payables/{item['id']}/pay", headers=headers, json={}
+        )
+        self.assertEqual(invalid_payment.status_code, 422)
+
+        second = self.client.post("/api/finance/payables", headers=headers, json={
+            "supplier_id": supplier.json()["id"], "description": "Título para cancelamento",
+            "amount": "80.00", "due_date": "2026-12-22"
+        })
+        self.assertEqual(second.status_code, 201, second.text)
+        cancelled = self.client.post(
+            f"/api/finance/payables/{second.json()['id']}/cancel", headers=headers
+        )
+        self.assertEqual(cancelled.status_code, 200, cancelled.text)
+        paid_after_cancel = self.client.post(
+            f"/api/finance/payables/{second.json()['id']}/pay",
+            headers=headers, json={"payment_method": "PIX"}
+        )
+        self.assertEqual(paid_after_cancel.status_code, 409)
 
     def test_purchase_does_not_create_payable_automatically(self):
         headers = self.tokens["empresa-a"]
