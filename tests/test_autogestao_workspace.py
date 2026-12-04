@@ -35,7 +35,20 @@ class WorkspaceAdapterTests(unittest.TestCase):
     def test_blocks_symlink_escape(self):
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as outside:
             root = Path(folder)
-            (root / "escape").symlink_to(Path(outside), target_is_directory=True)
+            link = root / "escape"
+            try:
+                link.symlink_to(Path(outside), target_is_directory=True)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) != 1314:
+                    raise
+                # Windows sem privilégio para criar symlink: simula o marcador
+                # do sistema de arquivos e valida que o adaptador bloqueia o caminho.
+                with patch.object(Path, "is_symlink", autospec=True,
+                                  side_effect=lambda path: path == link):
+                    ws = WorkspaceAdapter(root)
+                    with self.assertRaises(WorkspaceError):
+                        ws.write_text("escape/file.txt", "blocked")
+                return
             ws = WorkspaceAdapter(root)
             with self.assertRaises(WorkspaceError):
                 ws.write_text("escape/file.txt", "blocked")
@@ -80,7 +93,20 @@ class WorkspaceAdapterTests(unittest.TestCase):
     def test_backup_symlink_is_rejected(self):
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as outside:
             root = Path(folder)
-            (root / ".autogestao_dev_backups").symlink_to(Path(outside), target_is_directory=True)
+            backup_link = root / ".autogestao_dev_backups"
+            try:
+                backup_link.symlink_to(Path(outside), target_is_directory=True)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) != 1314:
+                    raise
+                # Mantém a validação da regra em Windows sem privilégio de symlink.
+                (root / "file.txt").write_text("old", encoding="utf-8")
+                ws = WorkspaceAdapter(root)
+                with patch.object(Path, "is_symlink", autospec=True,
+                                  side_effect=lambda path: path == backup_link):
+                    with self.assertRaises(WorkspaceError):
+                        ws.write_text("file.txt", "new")
+                return
             (root / "file.txt").write_text("old", encoding="utf-8")
             ws = WorkspaceAdapter(root)
             with self.assertRaises(WorkspaceError):
