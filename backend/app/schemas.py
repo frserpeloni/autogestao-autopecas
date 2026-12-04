@@ -107,3 +107,7 @@ class PurchaseRead(BaseModel):
     created_at: datetime
     received_at: datetime | None
     items: list[PurchaseItemRead]
+
+
+class PurchaseUpdate(PurchaseCreate):
+    pass
