@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from backend.app.database import get_db
 from backend.app.models import AccountsPayable, Supplier, User
@@ -18,6 +18,10 @@ class PayableCreate(BaseModel):
     amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
     due_date: date
     notes: str | None = Field(default=None, max_length=500)
+
+
+class PayablePayment(BaseModel):
+    payment_method: str = Field(min_length=1, max_length=40)
 
 def _read(item: AccountsPayable):
     return {
@@ -67,39 +71,66 @@ def list_payables(status: Literal["OPEN", "PAID", "CANCELLED"] | None = None,
     return [_read(item) for item in rows]
 
 @router.post("/{payable_id}/pay")
-def pay_payable(payable_id: int, payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def pay_payable(payable_id: int, payload: PayablePayment,
+                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if user.role not in ("admin", "owner"):
         raise HTTPException(status_code=403, detail="Somente administrador ou proprietário pode confirmar pagamentos.")
-    method = payload.get("payment_method")
-    if not isinstance(method, str) or not method.strip() or len(method) > 40:
+    method = payload.payment_method.strip()
+    if not method:
         raise HTTPException(status_code=422, detail="Informe a forma de pagamento.")
+    result = db.execute(
+        update(AccountsPayable)
+        .where(
+            AccountsPayable.id == payable_id,
+            AccountsPayable.company_id == user.company_id,
+            AccountsPayable.status == "OPEN",
+        )
+        .values(
+            status="PAID",
+            paid_at=datetime.now(timezone.utc),
+            payment_method=method,
+            paid_by=user.username,
+        )
+    )
+    if result.rowcount != 1:
+        exists = db.scalar(select(AccountsPayable.id).where(
+            AccountsPayable.id == payable_id,
+            AccountsPayable.company_id == user.company_id,
+        ))
+        db.rollback()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Título não encontrado.")
+        raise HTTPException(status_code=409, detail="Somente títulos em aberto podem ser pagos.")
+    db.commit()
     item = db.scalar(select(AccountsPayable).where(
         AccountsPayable.id == payable_id, AccountsPayable.company_id == user.company_id
     ))
-    if item is None:
-        raise HTTPException(status_code=404, detail="Título não encontrado.")
-    if item.status != "OPEN":
-        raise HTTPException(status_code=409, detail="Somente títulos em aberto podem ser pagos.")
-    item.status = "PAID"
-    item.paid_at = datetime.now(timezone.utc)
-    item.payment_method = method.strip()
-    item.paid_by = user.username
-    db.commit()
-    db.refresh(item)
     return _read(item)
 
 @router.post("/{payable_id}/cancel")
 def cancel_payable(payable_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if user.role not in ("admin", "owner"):
         raise HTTPException(status_code=403, detail="Somente administrador ou proprietário pode cancelar títulos.")
+    result = db.execute(
+        update(AccountsPayable)
+        .where(
+            AccountsPayable.id == payable_id,
+            AccountsPayable.company_id == user.company_id,
+            AccountsPayable.status == "OPEN",
+        )
+        .values(status="CANCELLED")
+    )
+    if result.rowcount != 1:
+        exists = db.scalar(select(AccountsPayable.id).where(
+            AccountsPayable.id == payable_id,
+            AccountsPayable.company_id == user.company_id,
+        ))
+        db.rollback()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Título não encontrado.")
+        raise HTTPException(status_code=409, detail="Somente títulos em aberto podem ser cancelados.")
+    db.commit()
     item = db.scalar(select(AccountsPayable).where(
         AccountsPayable.id == payable_id, AccountsPayable.company_id == user.company_id
     ))
-    if item is None:
-        raise HTTPException(status_code=404, detail="Título não encontrado.")
-    if item.status != "OPEN":
-        raise HTTPException(status_code=409, detail="Somente títulos em aberto podem ser cancelados.")
-    item.status = "CANCELLED"
-    db.commit()
-    db.refresh(item)
     return _read(item)
