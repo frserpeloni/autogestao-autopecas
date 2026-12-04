@@ -497,48 +497,64 @@ class ProductApiTests(unittest.TestCase):
 
 
     def test_sales_management_report_aggregates_payments_and_operator_with_company_scope(self):
-        headers = self.tokens["empresa-a"]
+        from backend.app.database import SessionLocal
+        from backend.app.models import User
+        from backend.app.security import hash_password
+
+        with SessionLocal() as db:
+            db.add(User(company_id="empresa-relatorio", username="admin",
+                        password_hash=hash_password("senha-relatorio"), role="admin"))
+            db.commit()
+        login = self.client.post("/api/auth/login", json={
+            "company_id":"empresa-relatorio","username":"admin","password":"senha-relatorio"
+        })
+        self.assertEqual(login.status_code, 200, login.text)
+        headers = {"Authorization":"Bearer " + login.json()["access_token"]}
+
         opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
         self.assertEqual(opened.status_code, 201, opened.text)
-        product = self.client.post("/api/products", headers=headers, json={
-            "sku":"RELATORIO-001","description":"Produto relatório","sale_price":"30.00"
-        })
-        self.assertEqual(product.status_code, 201, product.text)
-        product_id = product.json()["id"]
-        incoming = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
-            "direction":"IN","quantity":"2.000","unit_cost":"10.0000"
-        })
-        self.assertEqual(incoming.status_code, 201, incoming.text)
-        sale = self.client.post("/api/sales", headers=headers, json={
-            "idempotency_key":"relatorio-gerencial-teste-001",
-            "items":[{"product_id":product_id,"quantity":"1.000","discount":"0.00"}],
-            "payments":[
-                {"method":"DINHEIRO","amount":"12.00"},
-                {"method":"CARTAO","amount":"18.00","machine":"Maquininha A"}
-            ]
-        })
-        self.assertEqual(sale.status_code, 201, sale.text)
+        register_id = opened.json()["id"]
+        try:
+            product = self.client.post("/api/products", headers=headers, json={
+                "sku":"RELATORIO-001","description":"Produto relatório","sale_price":"30.00"
+            })
+            self.assertEqual(product.status_code, 201, product.text)
+            product_id = product.json()["id"]
+            incoming = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+                "direction":"IN","quantity":"2.000","unit_cost":"10.0000"
+            })
+            self.assertEqual(incoming.status_code, 201, incoming.text)
+            sale = self.client.post("/api/sales", headers=headers, json={
+                "idempotency_key":"relatorio-gerencial-teste-001",
+                "items":[{"product_id":product_id,"quantity":"1.000","discount":"0.00"}],
+                "payments":[
+                    {"method":"DINHEIRO","amount":"12.00"},
+                    {"method":"CARTAO","amount":"18.00","machine":"Maquininha A"}
+                ]
+            })
+            self.assertEqual(sale.status_code, 201, sale.text)
 
-        report = self.client.get("/api/reports/sales", headers=headers)
-        self.assertEqual(report.status_code, 200, report.text)
-        data = report.json()
-        self.assertEqual(data["sales_count"], 1)
-        self.assertEqual(Decimal(data["subtotal"]), Decimal("30.00"))
-        self.assertEqual(Decimal(data["discount_total"]), Decimal("0.00"))
-        self.assertEqual(Decimal(data["total"]), Decimal("30.00"))
-        self.assertEqual(Decimal(data["average_ticket"]), Decimal("30.00"))
-        self.assertEqual({(p["method"], p["machine"]): Decimal(p["total"]) for p in data["payments"]},
-                         {("DINHEIRO", None): Decimal("12.00"), ("CARTAO", "Maquininha A"): Decimal("18.00")})
-        self.assertEqual(data["operators"][0]["operator"], "admin")
-        self.assertEqual(data["operators"][0]["sales_count"], 1)
+            report = self.client.get("/api/reports/sales", headers=headers)
+            self.assertEqual(report.status_code, 200, report.text)
+            data = report.json()
+            self.assertEqual(data["sales_count"], 1)
+            self.assertEqual(Decimal(data["subtotal"]), Decimal("30.00"))
+            self.assertEqual(Decimal(data["discount_total"]), Decimal("0.00"))
+            self.assertEqual(Decimal(data["total"]), Decimal("30.00"))
+            self.assertEqual(Decimal(data["average_ticket"]), Decimal("30.00"))
+            self.assertEqual({(p["method"], p["machine"]): Decimal(p["total"]) for p in data["payments"]},
+                             {("DINHEIRO", None): Decimal("12.00"), ("CARTAO", "Maquininha A"): Decimal("18.00")})
+            self.assertEqual(data["operators"][0]["operator"], "admin")
+            self.assertEqual(data["operators"][0]["sales_count"], 1)
 
-        foreign = self.client.get("/api/reports/sales", headers=self.tokens["empresa-b"])
-        self.assertEqual(foreign.status_code, 200, foreign.text)
-        self.assertEqual(foreign.json()["sales_count"], 0)
-        invalid = self.client.get("/api/reports/sales?date_from=2026-12-10&date_to=2026-12-01", headers=headers)
-        self.assertEqual(invalid.status_code, 422)
-        closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
-        self.assertEqual(closed.status_code, 200, closed.text)
+            foreign = self.client.get("/api/reports/sales", headers=self.tokens["empresa-b"])
+            self.assertEqual(foreign.status_code, 200, foreign.text)
+            self.assertEqual(foreign.json()["sales_count"], 0)
+            invalid = self.client.get("/api/reports/sales?date_from=2026-12-10&date_to=2026-12-01", headers=headers)
+            self.assertEqual(invalid.status_code, 422)
+        finally:
+            closed = self.client.post(f"/api/cash-registers/{register_id}/close", headers=headers)
+            self.assertEqual(closed.status_code, 200, closed.text)
 
 
 if __name__ == "__main__":
