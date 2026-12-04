@@ -1,5 +1,5 @@
-from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, Index, Integer, JSON, Numeric, String, UniqueConstraint, text
+from datetime import date, datetime, timezone
+from sqlalchemy import Boolean, Date, DateTime, Index, Integer, JSON, Numeric, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 from backend.app.database import Base
 
@@ -175,7 +175,7 @@ class AccountsPayable(Base):
     description: Mapped[str] = mapped_column(String(240), nullable=False)
     document_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
     amount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
-    due_date: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="OPEN")
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     payment_method: Mapped[str | None] = mapped_column(String(40), nullable=True)
