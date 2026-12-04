@@ -1,4 +1,4 @@
-const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,registerId:null,posCart:[]};
+const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,registerId:null,posCart:[],sales:[]};
 const $=s=>document.querySelector(s);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
 async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.detail||"Falha na operação ("+r.status+")");return data}
@@ -19,7 +19,38 @@ async function loadPurchases(){const purchases=await api("/api/purchases");$("#p
 async function refresh(){await loadProducts();await loadSuppliers();await loadPurchases();renderPosOptions();await refreshCashRegister();renderPosCart();showApp(true)}
 $("#login-form").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/auth/login",{method:"POST",body:JSON.stringify(formData(e.target))});state.token=d.access_token;localStorage.setItem("autogestao_token",state.token);await refresh();notice("Acesso autorizado.")}catch(err){notice(err.message,true)}});
 $("#logout").onclick=()=>{state.token="";localStorage.removeItem("autogestao_token");showApp(false)};
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!=="tab-"+b.dataset.tab));notice("");if(b.dataset.tab==="discounts")loadDiscountLimits()});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!=="tab-"+b.dataset.tab));notice("");if(b.dataset.tab==="discounts")loadDiscountLimits();if(b.dataset.tab==="sales")loadSales()});
+function salesDateTime(value){
+ const parsed=new Date(value);
+ return Number.isNaN(parsed.getTime())?String(value||""):new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short"}).format(parsed);
+}
+function salePaymentSummary(payments){
+ return payments.map(p=>esc(p.method==="DINHEIRO"?"Dinheiro":p.method==="PIX"?"PIX":"Cartão")+(p.machine?" · "+esc(p.machine):"")+" "+money(p.amount)).join("<br>");
+}
+async function loadSales(filters={}){
+ try{
+  const query=new URLSearchParams();
+  if(filters.date_from)query.set("date_from",filters.date_from);
+  if(filters.date_to)query.set("date_to",filters.date_to);
+  query.set("limit","200");
+  state.sales=await api("/api/sales?"+query.toString());
+  $("#sales-list").innerHTML=state.sales.map(s=>'<tr><td>#'+s.id+'</td><td>'+esc(salesDateTime(s.created_at))+'</td><td>'+esc(s.operator)+'</td><td>'+s.items.length+'</td><td>'+money(s.total)+'</td><td>'+salePaymentSummary(s.payments)+'</td><td><button type="button" class="secondary" data-print-sale="'+s.id+'">Imprimir</button></td></tr>').join("");
+  $("#sales-result").textContent=state.sales.length+" venda(s) encontrada(s).";
+ }catch(err){$("#sales-result").textContent=err.message;notice(err.message,true)}
+}
+function printSaleReceipt(saleId){
+ const sale=state.sales.find(item=>item.id===saleId);
+ if(!sale){notice("Venda não localizada no histórico.",true);return;}
+ const popup=window.open("","_blank","width=420,height=720");
+ if(!popup){notice("O navegador bloqueou a janela de impressão. Autorize pop-ups para este sistema.",true);return;}
+ const rows=sale.items.map(item=>'<tr><td>'+esc(item.sku)+" · "+esc(item.description)+'</td><td>'+esc(item.quantity)+'</td><td>'+money(item.line_total)+'</td></tr>').join("");
+ const payments=sale.payments.map(p=>'<p>'+esc(p.method)+(p.machine?" · "+esc(p.machine):"")+': '+money(p.amount)+'</p>').join("");
+ popup.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Comprovante não fiscal</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#111}h1,h2,p{text-align:center}table{width:100%;border-collapse:collapse;margin:16px 0}th,td{border-bottom:1px solid #ccc;padding:7px;text-align:left}.total{font-size:18px;font-weight:bold;text-align:right}.warning{border:2px solid #111;padding:8px;font-weight:bold;text-align:center}@media print{button{display:none}}</style></head><body><h1>SERMAX AUTOGESTÃO</h1><p class="warning">COMPROVANTE NÃO FISCAL</p><h2>Venda #'+sale.id+'</h2><p>Data: '+esc(salesDateTime(sale.created_at))+'</p><p>Operador: '+esc(sale.operator)+'</p><table><thead><tr><th>Produto</th><th>Qtd.</th><th>Total</th></tr></thead><tbody>'+rows+'</tbody></table><p>Subtotal: '+money(sale.subtotal)+'</p><p>Descontos: '+money(sale.discount_total)+'</p><p class="total">Total: '+money(sale.total)+'</p><h3>Pagamentos</h3>'+payments+'<p class="warning">DOCUMENTO SEM VALOR FISCAL</p><button onclick="window.print()">Imprimir</button></body></html>');
+ popup.document.close();popup.focus();
+}
+$("#sales-filter-form").addEventListener("submit",e=>{e.preventDefault();loadSales(formData(e.target));});
+$("#sales-clear-filter").addEventListener("click",()=>{$("#sales-filter-form").reset();loadSales();});
+$("#sales-list").addEventListener("click",e=>{const button=e.target.closest("[data-print-sale]");if(button)printSaleReceipt(Number(button.dataset.printSale));});
 async function loadDiscountLimits(){
  try{
   const users=await api("/api/users/discount-limits");
