@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, Integer, JSON, Numeric, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Index, Integer, JSON, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from backend.app.database import Base
 
@@ -107,6 +107,7 @@ class PurchaseAudit(Base):
 
 class CashRegister(Base):
     __tablename__ = "cash_registers"
+    __table_args__ = (Index("uq_cash_registers_one_open_per_company", "company_id", unique=True, sqlite_where=(String(12) == "OPEN"), postgresql_where=(String(12) == "OPEN")),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="OPEN")
