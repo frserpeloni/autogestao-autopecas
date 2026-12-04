@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
 from backend.app.models import CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, Sale, SaleItem, SalePayment, Supplier, User, VehicleApplication
-from backend.app.schemas import CashMovementCreate, CashRegisterOpen, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.schemas import CashMovementCreate, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import get_current_user, issue_token, verify_password
 
 app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.3.0")
@@ -29,6 +29,33 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Usuário ou senha inválidos.")
     return TokenRead(access_token=issue_token(user), expires_in=3600)
+
+
+
+@app.get("/api/users/discount-limits")
+def list_discount_limits(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if user.role not in ("admin", "owner"):
+        raise HTTPException(status_code=403, detail="Somente administrador ou proprietário pode consultar limites de desconto.")
+    users = db.scalars(select(User).where(User.company_id == user.company_id).order_by(User.username))
+    return [{"id": item.id, "username": item.username, "role": item.role,
+             "discount_limit_pct": str(item.discount_limit_pct), "active": item.active}
+            for item in users]
+
+
+@app.patch("/api/users/{user_id}/discount-limit")
+def update_discount_limit(user_id: int, payload: DiscountLimitUpdate,
+                          user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if user.role not in ("admin", "owner"):
+        raise HTTPException(status_code=403, detail="Somente administrador ou proprietário pode alterar limites de desconto.")
+    target = db.scalar(select(User).where(User.id == user_id, User.company_id == user.company_id))
+    if target is None:
+        raise HTTPException(status_code=404, detail="Funcionário não encontrado nesta empresa.")
+    target.discount_limit_pct = payload.discount_limit_pct
+    db.commit()
+    db.refresh(target)
+    return {"id": target.id, "username": target.username,
+            "discount_limit_pct": str(target.discount_limit_pct)}
+
 
 @app.post("/api/products", response_model=ProductRead, status_code=201)
 def create_product(payload: ProductCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
