@@ -2,7 +2,6 @@ import os
 from pathlib import Path
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import date, datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, update
@@ -702,7 +701,7 @@ def list_sales(
 
     # Os filtros representam dias do calendário brasileiro, convertidos para UTC
     # antes da consulta ao banco.
-    local_tz = ZoneInfo("America/Sao_Paulo")
+    local_tz = timezone(timedelta(hours=-3))
     filters = [Sale.company_id == user.company_id]
     if date_from:
         start_local = datetime.combine(date_from, time.min, tzinfo=local_tz)
