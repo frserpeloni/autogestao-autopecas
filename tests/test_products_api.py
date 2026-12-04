@@ -606,6 +606,9 @@ class ProductApiTests(unittest.TestCase):
 
     def test_purchase_does_not_create_payable_automatically(self):
         headers = self.tokens["empresa-a"]
+        before = self.client.get("/api/finance/payables", headers=headers)
+        self.assertEqual(before.status_code, 200, before.text)
+        payable_ids_before = {row["id"] for row in before.json()}
         supplier = self.client.post("/api/suppliers", headers=headers, json={"name": "Fornecedor Sem Integração"})
         product = self.client.post("/api/products", headers=headers, json={"sku": "FIN-001", "description": "Produto teste"})
         purchase = self.client.post("/api/purchases", headers=headers, json={
@@ -615,7 +618,7 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(purchase.status_code, 201, purchase.text)
         payables = self.client.get("/api/finance/payables", headers=headers)
         self.assertEqual(payables.status_code, 200)
-        self.assertEqual(payables.json(), [])
+        self.assertEqual({row["id"] for row in payables.json()}, payable_ids_before)
 
 if __name__ == "__main__":
     unittest.main()
