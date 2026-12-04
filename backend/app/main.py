@@ -7,8 +7,8 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
-from backend.app.models import InventoryMovement, Product, Purchase, PurchaseItem, Supplier, User, VehicleApplication
-from backend.app.schemas import InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.models import InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, Supplier, User, VehicleApplication
+from backend.app.schemas import InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseUpdate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import get_current_user, issue_token, verify_password
 
 app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.3.0")
@@ -286,6 +286,124 @@ def receive_purchase(purchase_id: int, user: User = Depends(get_current_user), d
 
     db.refresh(purchase)
     return _purchase_payload(purchase, db)
+
+
+def _purchase_audit_snapshot(purchase: Purchase, items: list[PurchaseItem]):
+    return {
+        "supplier_id": purchase.supplier_id,
+        "number": purchase.number,
+        "notes": purchase.notes,
+        "status": purchase.status,
+        "items": [
+            {"product_id": item.product_id, "quantity": str(item.quantity), "unit_cost": str(item.unit_cost)}
+            for item in items
+        ],
+    }
+
+
+@app.put("/api/purchases/{purchase_id}", response_model=PurchaseRead)
+def update_purchase(purchase_id: int, payload: PurchaseUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    # A troca condicional OPEN -> EDITING impede disputa com recebimento/cancelamento.
+    claim = db.execute(
+        update(Purchase)
+        .where(Purchase.id == purchase_id, Purchase.company_id == user.company_id, Purchase.status == "OPEN")
+        .values(status="EDITING")
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        exists = db.scalar(select(Purchase.id).where(Purchase.id == purchase_id, Purchase.company_id == user.company_id))
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Compra não encontrada.")
+        raise HTTPException(status_code=409, detail="Somente compras em aberto podem ser alteradas.")
+
+    purchase = db.scalar(select(Purchase).where(Purchase.id == purchase_id, Purchase.company_id == user.company_id))
+    old_items = list(db.scalars(select(PurchaseItem).where(
+        PurchaseItem.company_id == user.company_id, PurchaseItem.purchase_id == purchase_id
+    ).order_by(PurchaseItem.id)))
+    before_data = _purchase_audit_snapshot(purchase, old_items)
+
+    supplier = db.scalar(select(Supplier).where(
+        Supplier.id == payload.supplier_id, Supplier.company_id == user.company_id, Supplier.active.is_(True)
+    ))
+    product_ids = {item.product_id for item in payload.items}
+    products = list(db.scalars(select(Product).where(
+        Product.company_id == user.company_id, Product.id.in_(product_ids), Product.active.is_(True)
+    )))
+    if supplier is None or {p.id for p in products} != product_ids:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Fornecedor ou produto não encontrado nesta empresa.")
+
+    try:
+        for item in old_items:
+            db.delete(item)
+        purchase.supplier_id = supplier.id
+        purchase.number = payload.number
+        purchase.notes = payload.notes
+        for item in payload.items:
+            db.add(PurchaseItem(
+                company_id=user.company_id, purchase_id=purchase.id, product_id=item.product_id,
+                quantity=item.quantity, unit_cost=item.unit_cost
+            ))
+        purchase.status = "OPEN"
+        db.flush()
+        new_items = list(db.scalars(select(PurchaseItem).where(
+            PurchaseItem.company_id == user.company_id, PurchaseItem.purchase_id == purchase_id
+        ).order_by(PurchaseItem.id)))
+        db.add(PurchaseAudit(
+            company_id=user.company_id, purchase_id=purchase.id, action="UPDATED", actor=user.username,
+            before_data=before_data, after_data=_purchase_audit_snapshot(purchase, new_items)
+        ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Número de compra já cadastrado nesta empresa.")
+    db.refresh(purchase)
+    return _purchase_payload(purchase, db)
+
+
+@app.delete("/api/purchases/{purchase_id}", status_code=200)
+def cancel_purchase(purchase_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    claim = db.execute(
+        update(Purchase)
+        .where(Purchase.id == purchase_id, Purchase.company_id == user.company_id, Purchase.status == "OPEN")
+        .values(status="CANCELLED")
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        exists = db.scalar(select(Purchase.id).where(Purchase.id == purchase_id, Purchase.company_id == user.company_id))
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Compra não encontrada.")
+        raise HTTPException(status_code=409, detail="Somente compras em aberto podem ser canceladas.")
+    purchase = db.scalar(select(Purchase).where(Purchase.id == purchase_id, Purchase.company_id == user.company_id))
+    items = list(db.scalars(select(PurchaseItem).where(
+        PurchaseItem.company_id == user.company_id, PurchaseItem.purchase_id == purchase_id
+    ).order_by(PurchaseItem.id)))
+    snapshot = _purchase_audit_snapshot(purchase, items)
+    db.add(PurchaseAudit(
+        company_id=user.company_id, purchase_id=purchase.id, action="CANCELLED", actor=user.username,
+        before_data=snapshot, after_data={"status": "CANCELLED"}
+    ))
+    db.commit()
+    return {"id": purchase.id, "status": "CANCELLED", "message": "Compra cancelada. O estoque não foi alterado."}
+
+
+@app.get("/api/purchases/{purchase_id}/audit")
+def list_purchase_audit(purchase_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    purchase = db.scalar(select(Purchase).where(
+        Purchase.id == purchase_id, Purchase.company_id == user.company_id
+    ))
+    if purchase is None:
+        raise HTTPException(status_code=404, detail="Compra não encontrada.")
+    entries = list(db.scalars(select(PurchaseAudit).where(
+        PurchaseAudit.company_id == user.company_id, PurchaseAudit.purchase_id == purchase_id
+    ).order_by(PurchaseAudit.id)))
+    return [{
+        "id": entry.id, "action": entry.action, "actor": entry.actor,
+        "before_data": entry.before_data, "after_data": entry.after_data,
+        "occurred_at": entry.occurred_at
+    } for entry in entries]
 
 
 # Interface web da versão de homologação, servida pela mesma origem da API.
