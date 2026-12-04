@@ -48,6 +48,12 @@
         <p class="hint">Consulta limitada aos registros da empresa autenticada. Exibe até 200 vendas por consulta.</p>
         <div class="table-wrap"><table><thead><tr><th>Venda</th><th>Data e hora</th><th>Operador</th><th>Itens</th><th>Total</th><th>Pagamentos</th><th>Comprovante</th></tr></thead><tbody id="sales-list"></tbody></table></div>
         <p id="sales-result" class="result"></p>
+        <h3>Resumo gerencial do período</h3>
+        <div id="sales-report-summary" class="result">Consulte o período para carregar os indicadores.</div>
+        <div class="form-grid">
+          <div><h3>Vendas por forma de pagamento</h3><div class="table-wrap"><table><thead><tr><th>Forma</th><th>Maquininha</th><th>Total</th></tr></thead><tbody id="sales-report-payments"></tbody></table></div></div>
+          <div><h3>Desempenho por operador</h3><div class="table-wrap"><table><thead><tr><th>Operador</th><th>Vendas</th><th>Descontos</th><th>Total</th></tr></thead><tbody id="sales-report-operators"></tbody></table></div></div>
+        </div>
       </section>
       <section id="tab-pos" class="panel tab hidden">
         <h2>Frente de caixa</h2>
