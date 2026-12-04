@@ -241,7 +241,7 @@ class ProductApiTests(unittest.TestCase):
 
         self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
-        self.assertEqual(stock.json()["quantity"], "0.000")
+        self.assertEqual(stock.json()["quantity"], "0")
         movements = self.client.get(
             f"/api/products/{product_id}/inventory/movements", headers=headers
         )
