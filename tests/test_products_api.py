@@ -341,6 +341,53 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/api/purchases/{purchase_id}", headers=headers).status_code, 409)
 
 
+    def test_pos_sale_registers_payment_and_decrements_stock_once(self):
+        headers = self.tokens["empresa-a"]
+        opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"100.00"})
+        self.assertEqual(opened.status_code, 201, opened.text)
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"PDV-001","description":"Produto PDV","sale_price":"10.00"
+        })
+        self.assertEqual(product.status_code, 201, product.text)
+        product_id = product.json()["id"]
+        incoming = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"IN","quantity":"5.000","unit_cost":"4.0000"
+        })
+        self.assertEqual(incoming.status_code, 201, incoming.text)
+        payload = {
+            "idempotency_key":"teste-venda-pdv-0001",
+            "items":[{"product_id":product_id,"quantity":"2.000","discount":"0.00"}],
+            "payments":[{"method":"DINHEIRO","amount":"20.00"}]
+        }
+        sale = self.client.post("/api/sales", headers=headers, json=payload)
+        self.assertEqual(sale.status_code, 201, sale.text)
+        self.assertEqual(sale.json()["total"], "20.00")
+        self.assertEqual(len(sale.json()["items"]), 1)
+        duplicate = self.client.post("/api/sales", headers=headers, json=payload)
+        self.assertEqual(duplicate.status_code, 201, duplicate.text)
+        self.assertEqual(duplicate.json()["id"], sale.json()["id"])
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "3.000")
+
+    def test_pos_rejects_payment_total_mismatch(self):
+        headers = self.tokens["empresa-a"]
+        self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"PDV-PAG-001","description":"Produto pagamento","sale_price":"15.00"
+        })
+        product_id = product.json()["id"]
+        self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"IN","quantity":"2.000","unit_cost":"5.0000"
+        })
+        response = self.client.post("/api/sales", headers=headers, json={
+            "idempotency_key":"teste-pagamento-invalido-01",
+            "items":[{"product_id":product_id,"quantity":"1.000"}],
+            "payments":[{"method":"PIX","amount":"14.00"}]
+        })
+        self.assertEqual(response.status_code, 422, response.text)
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "2.000")
+
 
 if __name__ == "__main__":
     unittest.main()
