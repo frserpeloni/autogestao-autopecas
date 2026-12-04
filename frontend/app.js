@@ -237,4 +237,4 @@ $("#payables-list").addEventListener("click",async e=>{
   catch(err){notice(err.message,true);cancel.disabled=false}
  }
 });
-\n
+
