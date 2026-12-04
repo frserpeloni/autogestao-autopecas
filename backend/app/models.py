@@ -164,3 +164,22 @@ class SalePayment(Base):
     method: Mapped[str] = mapped_column(String(12), nullable=False)
     amount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
     machine: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+
+class AccountsPayable(Base):
+    __tablename__ = "accounts_payable"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    supplier_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    supplier_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(String(240), nullable=False)
+    document_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    amount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    due_date: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="OPEN")
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    payment_method: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    paid_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
