@@ -1,14 +1,15 @@
 import os
 from pathlib import Path
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
+from datetime import datetime, timezone
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
-from backend.app.models import InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, Supplier, User, VehicleApplication
-from backend.app.schemas import InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseUpdate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.models import CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, Sale, SaleItem, SalePayment, Supplier, User, VehicleApplication
+from backend.app.schemas import CashMovementCreate, CashRegisterOpen, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import get_current_user, issue_token, verify_password
 
 app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.3.0")
@@ -406,6 +407,237 @@ def list_purchase_audit(purchase_id: int, user: User = Depends(get_current_user)
         "before_data": entry.before_data, "after_data": entry.after_data,
         "occurred_at": entry.occurred_at
     } for entry in entries]
+
+
+
+
+def _cash_register_or_404(register_id: int, user: User, db: Session, require_open: bool = True):
+    register = db.scalar(select(CashRegister).where(
+        CashRegister.id == register_id,
+        CashRegister.company_id == user.company_id
+    ))
+    if register is None:
+        raise HTTPException(status_code=404, detail="Caixa não encontrado.")
+    if require_open and register.status != "OPEN":
+        raise HTTPException(status_code=409, detail="Caixa fechado.")
+    return register
+
+
+def _sale_payload(sale: Sale, db: Session):
+    items = list(db.scalars(select(SaleItem).where(
+        SaleItem.company_id == sale.company_id, SaleItem.sale_id == sale.id
+    ).order_by(SaleItem.id)))
+    payments = list(db.scalars(select(SalePayment).where(
+        SalePayment.company_id == sale.company_id, SalePayment.sale_id == sale.id
+    ).order_by(SalePayment.id)))
+    return {
+        "id": sale.id, "status": sale.status, "operator": sale.operator,
+        "subtotal": str(sale.subtotal), "discount_total": str(sale.discount_total),
+        "total": str(sale.total), "discount_authorizer": sale.discount_authorizer,
+        "created_at": sale.created_at,
+        "items": [{"product_id": x.product_id, "sku": x.sku, "description": x.description,
+                   "quantity": str(x.quantity), "unit_price": str(x.unit_price),
+                   "discount": str(x.discount), "line_total": str(x.line_total)} for x in items],
+        "payments": [{"method": x.method, "amount": str(x.amount), "machine": x.machine} for x in payments],
+    }
+
+
+@app.post("/api/cash-registers", status_code=201)
+def open_cash_register(payload: CashRegisterOpen, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    opened = db.scalar(select(CashRegister.id).where(
+        CashRegister.company_id == user.company_id, CashRegister.status == "OPEN"
+    ))
+    if opened is not None:
+        raise HTTPException(status_code=409, detail="Já existe um caixa aberto nesta empresa.")
+    register = CashRegister(
+        company_id=user.company_id, opening_float=payload.opening_float,
+        opened_by=user.username, status="OPEN"
+    )
+    db.add(register)
+    db.commit()
+    db.refresh(register)
+    return {"id": register.id, "status": register.status, "opening_float": str(register.opening_float),
+            "opened_by": register.opened_by, "opened_at": register.opened_at}
+
+
+@app.get("/api/cash-registers/current")
+def current_cash_register(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    register = db.scalar(select(CashRegister).where(
+        CashRegister.company_id == user.company_id, CashRegister.status == "OPEN"
+    ).order_by(CashRegister.id.desc()))
+    if register is None:
+        return {"status": "CLOSED"}
+    return {"id": register.id, "status": register.status, "opening_float": str(register.opening_float),
+            "opened_by": register.opened_by, "opened_at": register.opened_at}
+
+
+@app.post("/api/cash-registers/{register_id}/movements", status_code=201)
+def create_cash_movement(register_id: int, payload: CashMovementCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    register = _cash_register_or_404(register_id, user, db)
+    movement = CashMovement(
+        company_id=user.company_id, register_id=register.id, movement_type=payload.movement_type,
+        amount=payload.amount, notes=payload.notes, actor=user.username
+    )
+    db.add(movement)
+    db.commit()
+    db.refresh(movement)
+    return {"id": movement.id, "movement_type": movement.movement_type, "amount": str(movement.amount),
+            "actor": movement.actor, "occurred_at": movement.occurred_at}
+
+
+@app.post("/api/cash-registers/{register_id}/close")
+def close_cash_register(register_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    register = _cash_register_or_404(register_id, user, db)
+    sales = list(db.scalars(select(Sale).where(
+        Sale.company_id == user.company_id, Sale.register_id == register.id, Sale.status == "COMPLETED"
+    )))
+    sale_ids = [sale.id for sale in sales]
+    cash_paid = Decimal("0.00")
+    if sale_ids:
+        cash_paid = sum((p.amount for p in db.scalars(select(SalePayment).where(
+            SalePayment.company_id == user.company_id, SalePayment.sale_id.in_(sale_ids),
+            SalePayment.method == "DINHEIRO"
+        ))), Decimal("0.00"))
+    movements = list(db.scalars(select(CashMovement).where(
+        CashMovement.company_id == user.company_id, CashMovement.register_id == register.id
+    )))
+    supplies = sum((m.amount for m in movements if m.movement_type == "SUPRIMENTO"), Decimal("0.00"))
+    withdrawals = sum((m.amount for m in movements if m.movement_type == "SANGRIA"), Decimal("0.00"))
+    expected = (register.opening_float + cash_paid + supplies - withdrawals).quantize(Decimal("0.01"))
+    register.status = "CLOSED"
+    register.closed_by = user.username
+    register.closed_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"id": register.id, "status": "CLOSED", "expected_cash": str(expected),
+            "cash_sales": str(cash_paid), "supplies": str(supplies), "withdrawals": str(withdrawals),
+            "closed_by": user.username, "closed_at": register.closed_at}
+
+
+@app.post("/api/sales", status_code=201)
+def create_sale(payload: SaleCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    existing = db.scalar(select(Sale).where(
+        Sale.company_id == user.company_id, Sale.idempotency_key == payload.idempotency_key
+    ))
+    if existing is not None:
+        return _sale_payload(existing, db)
+
+    register = db.scalar(select(CashRegister).where(
+        CashRegister.company_id == user.company_id, CashRegister.status == "OPEN"
+    ).order_by(CashRegister.id.desc()))
+    if register is None:
+        raise HTTPException(status_code=409, detail="Abra o caixa antes de registrar vendas.")
+
+    product_ids = sorted({item.product_id for item in payload.items})
+    products = {}
+    for product_id in product_ids:
+        claim = db.execute(
+            update(Product).where(
+                Product.id == product_id, Product.company_id == user.company_id, Product.active.is_(True)
+            ).values(id=Product.id).execution_options(synchronize_session=False)
+        )
+        if claim.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=404, detail=f"Produto {product_id} não encontrado.")
+        product = db.scalar(select(Product).where(
+            Product.id == product_id, Product.company_id == user.company_id, Product.active.is_(True)
+        ))
+        products[product_id] = product
+
+    subtotal = Decimal("0.00")
+    discount_total = Decimal("0.00")
+    calculated_items = []
+    for item in payload.items:
+        product = products[item.product_id]
+        unit_price = Decimal(product.sale_price).quantize(Decimal("0.01"))
+        gross = (item.quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if item.discount > gross:
+            db.rollback()
+            raise HTTPException(status_code=422, detail="Desconto maior que o valor do item.")
+        line_total = gross - item.discount
+        subtotal += gross
+        discount_total += item.discount
+        calculated_items.append((item, product, unit_price, line_total))
+
+    total = subtotal - discount_total
+    if total <= 0:
+        db.rollback()
+        raise HTTPException(status_code=422, detail="O total da venda deve ser maior que zero.")
+    paid = sum((p.amount for p in payload.payments), Decimal("0.00"))
+    if paid != total:
+        db.rollback()
+        raise HTTPException(status_code=422, detail="A soma dos pagamentos deve ser igual ao total da venda.")
+
+    discount_pct = (discount_total / subtotal * Decimal("100")) if subtotal else Decimal("0")
+    authorizer = None
+    if discount_pct > Decimal(user.discount_limit_pct):
+        if not payload.discount_authorizer_username or not payload.discount_authorizer_password:
+            db.rollback()
+            raise HTTPException(status_code=403, detail="Desconto acima do limite. Autorização de responsável necessária.")
+        approver = db.scalar(select(User).where(
+            User.company_id == user.company_id,
+            User.username == payload.discount_authorizer_username,
+            User.active.is_(True),
+            User.role.in_(["admin", "owner"])
+        ))
+        if approver is None or not verify_password(payload.discount_authorizer_password, approver.password_hash):
+            db.rollback()
+            raise HTTPException(status_code=403, detail="Autorização de desconto inválida.")
+        authorizer = approver.username
+
+    for item, product, unit_price, line_total in calculated_items:
+        movements = list(db.scalars(select(InventoryMovement).where(
+            InventoryMovement.company_id == user.company_id,
+            InventoryMovement.product_id == product.id
+        )))
+        stock = sum((m.quantity if m.direction == "IN" else -m.quantity for m in movements), Decimal("0"))
+        already_reserved = sum((x[0].quantity for x in calculated_items if x[0].product_id == product.id), Decimal("0"))
+        if already_reserved > stock:
+            db.rollback()
+            raise HTTPException(status_code=409, detail=f"Estoque insuficiente para {product.sku}.")
+
+    sale = Sale(
+        company_id=user.company_id, register_id=register.id, idempotency_key=payload.idempotency_key,
+        operator=user.username, subtotal=subtotal, discount_total=discount_total,
+        total=total, discount_authorizer=authorizer, status="COMPLETED"
+    )
+    db.add(sale)
+    try:
+        db.flush()
+        for item, product, unit_price, line_total in calculated_items:
+            db.add(SaleItem(
+                company_id=user.company_id, sale_id=sale.id, product_id=product.id,
+                sku=product.sku, description=product.description, quantity=item.quantity,
+                unit_price=unit_price, discount=item.discount, line_total=line_total
+            ))
+            db.add(InventoryMovement(
+                company_id=user.company_id, product_id=product.id, direction="OUT",
+                quantity=item.quantity, reference=f"VENDA:{sale.id}",
+                notes="Baixa automática por venda", created_by=user.username
+            ))
+        for payment in payload.payments:
+            db.add(SalePayment(
+                company_id=user.company_id, sale_id=sale.id, method=payment.method,
+                amount=payment.amount, machine=payment.machine
+            ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(select(Sale).where(
+            Sale.company_id == user.company_id, Sale.idempotency_key == payload.idempotency_key
+        ))
+        if existing is not None:
+            return _sale_payload(existing, db)
+        raise HTTPException(status_code=409, detail="Conflito ao registrar venda. Tente consultar o histórico.")
+    db.refresh(sale)
+    return _sale_payload(sale, db)
+
+
+@app.get("/api/sales")
+def list_sales(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    sales = list(db.scalars(select(Sale).where(
+        Sale.company_id == user.company_id
+    ).order_by(Sale.id.desc()).limit(100)))
+    return [_sale_payload(sale, db) for sale in sales]
 
 
 # Interface web da versão de homologação, servida pela mesma origem da API.
