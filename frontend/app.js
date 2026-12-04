@@ -108,7 +108,7 @@ $("#pos-payment-form").addEventListener("submit",async e=>{
    sale=await api("/api/sales",{method:"POST",body:JSON.stringify(body)});
   }
   $("#pos-result").textContent="Venda #"+sale.id+" registrada. Total: "+money(sale.total)+". Operador: "+sale.operator+".";
-  state.posCart=[];renderPosCart();e.target.reset();await refreshCashRegister();await loadProducts();notice("Venda registrada e estoque atualizado.");
+  state.posCart=[];renderPosCart();e.target.reset();document.querySelectorAll("#pos-payment-rows .pos-payment-row").forEach((row,index)=>{if(index>0)row.remove();});updatePaymentTotal();await refreshCashRegister();await loadProducts();notice("Venda registrada e estoque atualizado.");
  }catch(err){notice(err.message,true)}
 });
 
