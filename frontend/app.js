@@ -27,6 +27,17 @@ function salesDateTime(value){
 function salePaymentSummary(payments){
  return payments.map(p=>esc(p.method==="DINHEIRO"?"Dinheiro":p.method==="PIX"?"PIX":"Cartão")+(p.machine?" · "+esc(p.machine):"")+" "+money(p.amount)).join("<br>");
 }
+async function loadSalesReport(filters={}){
+ try{
+  const query=new URLSearchParams();
+  if(filters.date_from)query.set("date_from",filters.date_from);
+  if(filters.date_to)query.set("date_to",filters.date_to);
+  const report=await api("/api/reports/sales?"+query.toString());
+  $("#sales-report-summary").textContent="Vendas: "+report.sales_count+" | Faturamento bruto: "+money(report.subtotal)+" | Descontos: "+money(report.discount_total)+" | Faturamento líquido: "+money(report.total)+" | Ticket médio: "+money(report.average_ticket);
+  $("#sales-report-payments").innerHTML=report.payments.map(p=>'<tr><td>'+esc(p.method==="DINHEIRO"?"Dinheiro":p.method==="PIX"?"PIX":"Cartão")+'</td><td>'+esc(p.machine||"")+'</td><td>'+money(p.total)+'</td></tr>').join("")||'<tr><td colspan="3">Sem pagamentos no período.</td></tr>';
+  $("#sales-report-operators").innerHTML=report.operators.map(o=>'<tr><td>'+esc(o.operator)+'</td><td>'+o.sales_count+'</td><td>'+money(o.discount_total)+'</td><td>'+money(o.total)+'</td></tr>').join("")||'<tr><td colspan="4">Sem vendas no período.</td></tr>';
+ }catch(err){$("#sales-report-summary").textContent=err.message;notice(err.message,true)}
+}
 async function loadSales(filters={}){
  try{
   const query=new URLSearchParams();
@@ -36,6 +47,7 @@ async function loadSales(filters={}){
   state.sales=await api("/api/sales?"+query.toString());
   $("#sales-list").innerHTML=state.sales.map(s=>'<tr><td>#'+s.id+'</td><td>'+esc(salesDateTime(s.created_at))+'</td><td>'+esc(s.operator)+'</td><td>'+s.items.length+'</td><td>'+money(s.total)+'</td><td>'+salePaymentSummary(s.payments)+'</td><td><button type="button" class="secondary" data-print-sale="'+s.id+'">Imprimir</button></td></tr>').join("");
   $("#sales-result").textContent=state.sales.length+" venda(s) encontrada(s).";
+  await loadSalesReport(filters);
  }catch(err){$("#sales-result").textContent=err.message;notice(err.message,true)}
 }
 function printSaleReceipt(saleId){
