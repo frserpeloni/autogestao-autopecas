@@ -368,6 +368,8 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(duplicate.json()["id"], sale.json()["id"])
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "3.000")
+        closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
+        self.assertEqual(closed.status_code, 200, closed.text)
 
     def test_pos_rejects_payment_total_mismatch(self):
         headers = self.tokens["empresa-a"]
@@ -387,6 +389,10 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422, response.text)
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "2.000")
+        current = self.client.get("/api/cash-registers/current", headers=headers)
+        self.assertEqual(current.status_code, 200, current.text)
+        closed = self.client.post(f"/api/cash-registers/{current.json()['id']}/close", headers=headers)
+        self.assertEqual(closed.status_code, 200, closed.text)
 
 
 if __name__ == "__main__":
