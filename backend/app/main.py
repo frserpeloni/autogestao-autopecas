@@ -454,7 +454,11 @@ def open_cash_register(payload: CashRegisterOpen, user: User = Depends(get_curre
         opened_by=user.username, status="OPEN"
     )
     db.add(register)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Já existe um caixa aberto nesta empresa.")
     db.refresh(register)
     return {"id": register.id, "status": register.status, "opening_float": str(register.opening_float),
             "opened_by": register.opened_by, "opened_at": register.opened_at}
