@@ -371,6 +371,35 @@ class ProductApiTests(unittest.TestCase):
         closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
         self.assertEqual(closed.status_code, 200, closed.text)
 
+    def test_split_payment_is_reported_by_method_at_cash_close(self):
+        headers = self.tokens["empresa-a"]
+        opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"30.00"})
+        self.assertEqual(opened.status_code, 201, opened.text)
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"PDV-SPLIT-01","description":"Produto pagamento dividido","sale_price":"20.00"
+        })
+        product_id = product.json()["id"]
+        incoming = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"IN","quantity":"2.000","unit_cost":"8.0000"
+        })
+        self.assertEqual(incoming.status_code, 201, incoming.text)
+        sale = self.client.post("/api/sales", headers=headers, json={
+            "idempotency_key":"teste-pagamento-dividido-fechamento-01",
+            "items":[{"product_id":product_id,"quantity":"1.000","discount":"0.00"}],
+            "payments":[
+                {"method":"DINHEIRO","amount":"10.00"},
+                {"method":"CARTAO","amount":"10.00","machine":"Maquininha Teste"}
+            ]
+        })
+        self.assertEqual(sale.status_code, 201, sale.text)
+        closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
+        self.assertEqual(closed.status_code, 200, closed.text)
+        report = closed.json()
+        self.assertEqual(Decimal(report["cash_sales"]), Decimal("10.00"))
+        self.assertEqual(Decimal(report["pix_sales"]), Decimal("0.00"))
+        self.assertEqual(Decimal(report["card_sales"]), Decimal("10.00"))
+        self.assertEqual(Decimal(report["expected_cash"]), Decimal("40.00"))
+
     def test_pos_rejects_payment_total_mismatch(self):
         headers = self.tokens["empresa-a"]
         self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
