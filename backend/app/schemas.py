@@ -138,3 +138,7 @@ class SaleCreate(BaseModel):
     payments: list[SalePaymentCreate] = Field(min_length=1, max_length=10)
     discount_authorizer_username: str | None = Field(default=None, max_length=80)
     discount_authorizer_password: str | None = Field(default=None, max_length=256)
+
+
+class DiscountLimitUpdate(BaseModel):
+    discount_limit_pct: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
