@@ -322,6 +322,7 @@ def update_purchase(purchase_id: int, payload: PurchaseUpdate, user: User = Depe
         PurchaseItem.company_id == user.company_id, PurchaseItem.purchase_id == purchase_id
     ).order_by(PurchaseItem.id)))
     before_data = _purchase_audit_snapshot(purchase, old_items)
+    before_data["status"] = "OPEN"
 
     supplier = db.scalar(select(Supplier).where(
         Supplier.id == payload.supplier_id, Supplier.company_id == user.company_id, Supplier.active.is_(True)
@@ -381,6 +382,7 @@ def cancel_purchase(purchase_id: int, user: User = Depends(get_current_user), db
         PurchaseItem.company_id == user.company_id, PurchaseItem.purchase_id == purchase_id
     ).order_by(PurchaseItem.id)))
     snapshot = _purchase_audit_snapshot(purchase, items)
+    snapshot["status"] = "OPEN"
     db.add(PurchaseAudit(
         company_id=user.company_id, purchase_id=purchase.id, action="CANCELLED", actor=user.username,
         before_data=snapshot, after_data={"status": "CANCELLED"}
