@@ -459,6 +459,42 @@ class ProductApiTests(unittest.TestCase):
         closed = self.client.post(f"/api/cash-registers/{current.json()['id']}/close", headers=headers)
         self.assertEqual(closed.status_code, 200, closed.text)
 
+    def test_sales_history_filters_dates_and_isolates_company(self):
+        headers = self.tokens["empresa-a"]
+        opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
+        self.assertEqual(opened.status_code, 201, opened.text)
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"HIST-001","description":"Produto histórico","sale_price":"25.00"
+        })
+        self.assertEqual(product.status_code, 201, product.text)
+        product_id = product.json()["id"]
+        incoming = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"IN","quantity":"3.000","unit_cost":"10.0000"
+        })
+        self.assertEqual(incoming.status_code, 201, incoming.text)
+        sale = self.client.post("/api/sales", headers=headers, json={
+            "idempotency_key":"historico-venda-teste-001",
+            "items":[{"product_id":product_id,"quantity":"1.000","discount":"0.00"}],
+            "payments":[{"method":"PIX","amount":"25.00"}]
+        })
+        self.assertEqual(sale.status_code, 201, sale.text)
+        listed = self.client.get("/api/sales?limit=200", headers=headers)
+        self.assertEqual(listed.status_code, 200, listed.text)
+        match = next(item for item in listed.json() if item["id"] == sale.json()["id"])
+        self.assertEqual(match["payments"][0]["method"], "PIX")
+        self.assertEqual(match["items"][0]["sku"], "HIST-001")
+        created_day = match["created_at"][:10]
+        filtered = self.client.get(f"/api/sales?date_from={created_day}&date_to={created_day}", headers=headers)
+        self.assertEqual(filtered.status_code, 200, filtered.text)
+        self.assertTrue(any(item["id"] == sale.json()["id"] for item in filtered.json()))
+        foreign = self.client.get("/api/sales", headers=self.tokens["empresa-b"])
+        self.assertEqual(foreign.status_code, 200, foreign.text)
+        self.assertFalse(any(item["id"] == sale.json()["id"] for item in foreign.json()))
+        invalid = self.client.get("/api/sales?date_from=2026-12-05&date_to=2026-12-01", headers=headers)
+        self.assertEqual(invalid.status_code, 422)
+        closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
+        self.assertEqual(closed.status_code, 200, closed.text)
+
 
 if __name__ == "__main__":
     unittest.main()
