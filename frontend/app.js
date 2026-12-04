@@ -41,7 +41,9 @@ function renderPosCart(){
  body.innerHTML=state.posCart.map((item,index)=>'<tr><td>'+esc(item.sku+" · "+item.description)+'</td><td>'+esc(item.quantity.toFixed(3))+'</td><td>'+money(item.unit_price)+'</td><td>'+money(item.discount)+'</td><td>'+money(item.quantity*item.unit_price-item.discount)+'</td><td><button type="button" class="secondary" data-pos-remove="'+index+'">Remover</button></td></tr>').join("");
  const t=posTotals();
  $("#pos-total").textContent="Subtotal: "+money(t.subtotal)+" | Descontos: "+money(t.discount)+" | Total: "+money(t.total);
- $("#pos-payment-form [name=amount]").value=t.total.toFixed(2);
+ const rows=[...document.querySelectorAll("#pos-payment-rows .pos-payment-row")];
+ if(rows.length===1)rows[0].querySelector("[name=amount]").value=t.total.toFixed(2);
+ updatePaymentTotal();
 }
 function renderPosOptions(){
  $("#pos-product-options").innerHTML=state.products.map(p=>'<option value="'+esc(p.sku)+'">'+esc(p.description+" | "+(p.barcode||"sem código"))+'</option>').join("");
@@ -84,10 +86,15 @@ $("#pos-payment-form").addEventListener("submit",async e=>{
  e.preventDefault();
  if(!state.registerId){notice("Abra o caixa antes de finalizar a venda.",true);return;}
  if(!state.posCart.length){notice("Adicione produtos ao carrinho.",true);return;}
- const d=formData(e.target),total=posTotals().total;
- if(Math.round(Number(d.amount)*100)!==Math.round(total*100)){notice("O valor do pagamento deve ser igual ao total da venda.",true);return;}
- const payment={method:d.method,amount:Number(d.amount).toFixed(2),machine:d.machine||null};
- const body={idempotency_key:"pos-"+Date.now()+"-"+Math.random().toString(36).slice(2,12),items:state.posCart.map(x=>({product_id:x.product_id,quantity:x.quantity.toFixed(3),discount:x.discount.toFixed(2)})),payments:[payment]};
+ const total=posTotals().total;
+ const payments=[...document.querySelectorAll("#pos-payment-rows .pos-payment-row")].map(row=>({
+  method:row.querySelector("[name=method]").value,
+  amount:Number(row.querySelector("[name=amount]").value||0).toFixed(2),
+  machine:row.querySelector("[name=machine]").value.trim()||null
+ }));
+ const paidCents=payments.reduce((sum,p)=>sum+Math.round(Number(p.amount)*100),0);
+ if(payments.some(p=>Number(p.amount)<=0)||paidCents!==Math.round(total*100)){notice("A soma das formas de pagamento deve ser igual ao total da venda.",true);return;}
+ const body={idempotency_key:"pos-"+Date.now()+"-"+Math.random().toString(36).slice(2,12),items:state.posCart.map(x=>({product_id:x.product_id,quantity:x.quantity.toFixed(3),discount:x.discount.toFixed(2)})),payments};
  try{
   let sale;
   try{sale=await api("/api/sales",{method:"POST",body:JSON.stringify(body)});}
@@ -104,6 +111,28 @@ $("#pos-payment-form").addEventListener("submit",async e=>{
   state.posCart=[];renderPosCart();e.target.reset();await refreshCashRegister();await loadProducts();notice("Venda registrada e estoque atualizado.");
  }catch(err){notice(err.message,true)}
 });
+
+function updatePaymentTotal(){
+ const rows=[...document.querySelectorAll("#pos-payment-rows .pos-payment-row")];
+ const paid=rows.reduce((sum,row)=>sum+Number(row.querySelector("[name=amount]").value||0),0);
+ $("#pos-payment-total").textContent="Pagamentos informados: "+money(paid);
+ rows.forEach(row=>row.querySelector(".remove-payment").disabled=rows.length===1);
+}
+function addPaymentRow(){
+ const row=document.createElement("div");
+ row.className="form-grid pos-payment-row";
+ row.innerHTML='<label>Forma<select name="method"><option value="DINHEIRO">Dinheiro</option><option value="PIX">PIX</option><option value="CARTAO">Cartão</option></select></label><label>Valor do pagamento (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Máquina de cartão<input name="machine" maxlength="80"></label><button type="button" class="secondary remove-payment">Remover</button>';
+ $("#pos-payment-rows").appendChild(row);
+ updatePaymentTotal();
+}
+$("#add-payment").addEventListener("click",addPaymentRow);
+$("#pos-payment-rows").addEventListener("click",e=>{
+ const remove=e.target.closest(".remove-payment");if(!remove)return;
+ remove.closest(".pos-payment-row").remove();updatePaymentTotal();
+});
+$("#pos-payment-rows").addEventListener("input",updatePaymentTotal);
+$("#pos-payment-rows").addEventListener("change",updatePaymentTotal);
+
 $("#cash-movement-form").addEventListener("submit",async e=>{
  e.preventDefault();if(!state.registerId){notice("Abra o caixa antes de registrar sangria ou suprimento.",true);return;}
  try{const d=formData(e.target);await api("/api/cash-registers/"+state.registerId+"/movements",{method:"POST",body:JSON.stringify(d)});e.target.reset();notice("Movimento de caixa registrado.");}
