@@ -717,6 +717,75 @@ def list_sales(
     return [_sale_payload(sale, db) for sale in sales]
 
 
+@app.get("/api/reports/sales")
+def sales_management_report(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=422, detail="A data inicial deve ser anterior ou igual à data final.")
+
+    local_tz = timezone(timedelta(hours=-3))
+    filters = [Sale.company_id == user.company_id, Sale.status == "COMPLETED"]
+    if date_from:
+        start_local = datetime.combine(date_from, time.min, tzinfo=local_tz)
+        filters.append(Sale.created_at >= start_local.astimezone(timezone.utc))
+    if date_to:
+        end_local = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=local_tz)
+        filters.append(Sale.created_at < end_local.astimezone(timezone.utc))
+
+    sales = list(db.scalars(select(Sale).where(*filters).order_by(Sale.created_at, Sale.id)))
+    sale_ids = [sale.id for sale in sales]
+    payments = list(db.scalars(select(SalePayment).where(
+        SalePayment.company_id == user.company_id,
+        SalePayment.sale_id.in_(sale_ids)
+    ).order_by(SalePayment.id))) if sale_ids else []
+
+    payment_totals = {}
+    operator_totals = {}
+    for payment in payments:
+        key = (payment.method, payment.machine or "")
+        bucket = payment_totals.setdefault(key, Decimal("0.00"))
+        payment_totals[key] = bucket + Decimal(payment.amount)
+
+    for sale in sales:
+        bucket = operator_totals.setdefault(sale.operator, {
+            "sales_count": 0, "subtotal": Decimal("0.00"),
+            "discount_total": Decimal("0.00"), "total": Decimal("0.00")
+        })
+        bucket["sales_count"] += 1
+        bucket["subtotal"] += Decimal(sale.subtotal)
+        bucket["discount_total"] += Decimal(sale.discount_total)
+        bucket["total"] += Decimal(sale.total)
+
+    subtotal = sum((Decimal(sale.subtotal) for sale in sales), Decimal("0.00"))
+    discounts = sum((Decimal(sale.discount_total) for sale in sales), Decimal("0.00"))
+    total = sum((Decimal(sale.total) for sale in sales), Decimal("0.00"))
+    count = len(sales)
+
+    return {
+        "date_from": date_from.isoformat() if date_from else None,
+        "date_to": date_to.isoformat() if date_to else None,
+        "sales_count": count,
+        "subtotal": str(subtotal),
+        "discount_total": str(discounts),
+        "total": str(total),
+        "average_ticket": str((total / count).quantize(Decimal("0.01")) if count else Decimal("0.00")),
+        "payments": [
+            {"method": method, "machine": machine or None, "total": str(amount)}
+            for (method, machine), amount in sorted(payment_totals.items())
+        ],
+        "operators": [
+            {"operator": operator, "sales_count": values["sales_count"],
+             "subtotal": str(values["subtotal"]), "discount_total": str(values["discount_total"]),
+             "total": str(values["total"])}
+            for operator, values in sorted(operator_totals.items())
+        ],
+    }
+
+
 # Interface web da versão de homologação, servida pela mesma origem da API.
 _FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 if _FRONTEND_DIR.is_dir():
