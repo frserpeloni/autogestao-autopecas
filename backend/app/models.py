@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Integer, JSON, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from backend.app.database import Base
 
@@ -89,3 +89,15 @@ class PurchaseItem(Base):
     product_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     quantity: Mapped[float] = mapped_column(Numeric(14, 3), nullable=False)
     unit_cost: Mapped[float] = mapped_column(Numeric(14, 4), nullable=False)
+
+
+class PurchaseAudit(Base):
+    __tablename__ = "purchase_audit"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    purchase_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(20), nullable=False)
+    actor: Mapped[str] = mapped_column(String(80), nullable=False)
+    before_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    after_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
