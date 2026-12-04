@@ -55,6 +55,42 @@ class ProductApiTests(unittest.TestCase):
         response = self.client.get("/api/products")
         self.assertEqual(response.status_code, 401)
 
+    def test_discount_limit_management_is_admin_only_and_company_scoped(self):
+        from backend.app.database import SessionLocal
+        from backend.app.models import User
+        from backend.app.security import hash_password
+        with SessionLocal() as db:
+            operator = User(company_id="empresa-a", username="operador-limite",
+                            password_hash=hash_password("senha-operador"), role="operator")
+            foreign = User(company_id="empresa-b", username="funcionario-b",
+                           password_hash=hash_password("senha-b2"), role="operator")
+            db.add_all([operator, foreign])
+            db.commit()
+            db.refresh(operator)
+            db.refresh(foreign)
+            operator_id = operator.id
+            foreign_id = foreign.id
+        operator_login = self.client.post("/api/auth/login", json={
+            "company_id":"empresa-a","username":"operador-limite","password":"senha-operador"
+        })
+        operator_headers = {"Authorization":"Bearer "+operator_login.json()["access_token"]}
+        denied_list = self.client.get("/api/users/discount-limits", headers=operator_headers)
+        self.assertEqual(denied_list.status_code, 403)
+        denied_update = self.client.patch(f"/api/users/{operator_id}/discount-limit",
+            headers=operator_headers, json={"discount_limit_pct":"5.00"})
+        self.assertEqual(denied_update.status_code, 403)
+        admin_headers = self.tokens["empresa-a"]
+        updated = self.client.patch(f"/api/users/{operator_id}/discount-limit",
+            headers=admin_headers, json={"discount_limit_pct":"7.50"})
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(Decimal(updated.json()["discount_limit_pct"]), Decimal("7.50"))
+        listing = self.client.get("/api/users/discount-limits", headers=admin_headers)
+        self.assertEqual(listing.status_code, 200, listing.text)
+        self.assertTrue(any(item["id"] == operator_id for item in listing.json()))
+        foreign_update = self.client.patch(f"/api/users/{foreign_id}/discount-limit",
+            headers=admin_headers, json={"discount_limit_pct":"10.00"})
+        self.assertEqual(foreign_update.status_code, 404)
+
     def test_create_and_list_product_is_company_scoped(self):
         payload = {"sku":"FREIO-001","description":"Pastilha de freio"}
         created = self.client.post("/api/products", headers=self.tokens["empresa-a"], json=payload)
