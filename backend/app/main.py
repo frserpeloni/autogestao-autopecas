@@ -1,7 +1,8 @@
 import os
 from pathlib import Path
 from decimal import Decimal, ROUND_HALF_UP
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, update
@@ -686,10 +687,34 @@ def create_sale(payload: SaleCreate, user: User = Depends(get_current_user), db:
 
 
 @app.get("/api/sales")
-def list_sales(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    sales = list(db.scalars(select(Sale).where(
-        Sale.company_id == user.company_id
-    ).order_by(Sale.id.desc()).limit(100)))
+def list_sales(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if limit < 1 or limit > 200 or offset < 0:
+        raise HTTPException(status_code=422, detail="Paginação inválida.")
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=422, detail="A data inicial deve ser anterior ou igual à data final.")
+
+    # Os filtros representam dias do calendário brasileiro, convertidos para UTC
+    # antes da consulta ao banco.
+    local_tz = ZoneInfo("America/Sao_Paulo")
+    filters = [Sale.company_id == user.company_id]
+    if date_from:
+        start_local = datetime.combine(date_from, time.min, tzinfo=local_tz)
+        filters.append(Sale.created_at >= start_local.astimezone(timezone.utc))
+    if date_to:
+        end_local = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=local_tz)
+        filters.append(Sale.created_at < end_local.astimezone(timezone.utc))
+
+    sales = list(db.scalars(
+        select(Sale).where(*filters).order_by(Sale.created_at.desc(), Sale.id.desc())
+        .offset(offset).limit(limit)
+    ))
     return [_sale_payload(sale, db) for sale in sales]
 
 
