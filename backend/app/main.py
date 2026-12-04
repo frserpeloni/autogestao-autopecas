@@ -505,12 +505,17 @@ def close_cash_register(register_id: int, user: User = Depends(get_current_user)
         Sale.company_id == user.company_id, Sale.register_id == register.id, Sale.status == "COMPLETED"
     )))
     sale_ids = [sale.id for sale in sales]
-    cash_paid = Decimal("0.00")
+    payment_totals = {"DINHEIRO": Decimal("0.00"), "PIX": Decimal("0.00"), "CARTAO": Decimal("0.00")}
     if sale_ids:
-        cash_paid = sum((p.amount for p in db.scalars(select(SalePayment).where(
-            SalePayment.company_id == user.company_id, SalePayment.sale_id.in_(sale_ids),
-            SalePayment.method == "DINHEIRO"
-        ))), Decimal("0.00"))
+        payments = db.scalars(select(SalePayment).where(
+            SalePayment.company_id == user.company_id, SalePayment.sale_id.in_(sale_ids)
+        ))
+        for payment in payments:
+            if payment.method in payment_totals:
+                payment_totals[payment.method] += payment.amount
+    cash_paid = payment_totals["DINHEIRO"].quantize(Decimal("0.01"))
+    pix_paid = payment_totals["PIX"].quantize(Decimal("0.01"))
+    card_paid = payment_totals["CARTAO"].quantize(Decimal("0.01"))
     movements = list(db.scalars(select(CashMovement).where(
         CashMovement.company_id == user.company_id, CashMovement.register_id == register.id
     )))
@@ -522,7 +527,8 @@ def close_cash_register(register_id: int, user: User = Depends(get_current_user)
     register.closed_at = datetime.now(timezone.utc)
     db.commit()
     return {"id": register.id, "status": "CLOSED", "expected_cash": str(expected),
-            "cash_sales": str(cash_paid), "supplies": str(supplies), "withdrawals": str(withdrawals),
+            "cash_sales": str(cash_paid), "pix_sales": str(pix_paid), "card_sales": str(card_paid),
+            "supplies": str(supplies), "withdrawals": str(withdrawals),
             "closed_by": user.username, "closed_at": register.closed_at}
 
 
