@@ -19,7 +19,23 @@ async function loadPurchases(){const purchases=await api("/api/purchases");$("#p
 async function refresh(){await loadProducts();await loadSuppliers();await loadPurchases();renderPosOptions();await refreshCashRegister();renderPosCart();showApp(true)}
 $("#login-form").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/auth/login",{method:"POST",body:JSON.stringify(formData(e.target))});state.token=d.access_token;localStorage.setItem("autogestao_token",state.token);await refresh();notice("Acesso autorizado.")}catch(err){notice(err.message,true)}});
 $("#logout").onclick=()=>{state.token="";localStorage.removeItem("autogestao_token");showApp(false)};
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!=="tab-"+b.dataset.tab));notice("")});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!=="tab-"+b.dataset.tab));notice("");if(b.dataset.tab==="discounts")loadDiscountLimits()});
+async function loadDiscountLimits(){
+ try{
+  const users=await api("/api/users/discount-limits");
+  $("#discount-users-list").innerHTML=users.map(u=>'<tr><td>'+esc(u.username)+'</td><td>'+esc(u.role)+'</td><td>'+esc(u.discount_limit_pct)+'</td><td>'+(u.active?"Ativo":"Inativo")+'</td></tr>').join("");
+  fillSelect("#discount-user",users.filter(u=>u.active),u=>u.username+" · "+u.role+" · "+u.discount_limit_pct+"%");
+  const selected=users.find(u=>String(u.id)===$("#discount-user").value)||users.find(u=>u.active);
+  if(selected){$("#discount-user").value=String(selected.id);$("#discount-limit-value").value=selected.discount_limit_pct;}
+  $("#discount-limit-result").textContent="Limites carregados.";
+ }catch(err){$("#discount-limit-result").textContent=err.message;notice(err.message,true)}
+}
+$("#discount-user").addEventListener("change",async()=>{try{const users=await api("/api/users/discount-limits");const u=users.find(x=>String(x.id)===$("#discount-user").value);if(u)$("#discount-limit-value").value=u.discount_limit_pct;}catch(err){notice(err.message,true)}});
+$("#discount-limit-form").addEventListener("submit",async e=>{
+ e.preventDefault();
+ try{const userId=$("#discount-user").value;const value=$("#discount-limit-value").value;const result=await api("/api/users/"+userId+"/discount-limit",{method:"PATCH",body:JSON.stringify({discount_limit_pct:value})});$("#discount-limit-result").textContent="Limite de "+result.username+" salvo em "+result.discount_limit_pct+"%.";await loadDiscountLimits();notice("Limite de desconto atualizado.");}
+ catch(err){notice(err.message,true)}
+});
 $("#product-form").onsubmit=async e=>{e.preventDefault();try{await api("/api/products",{method:"POST",body:JSON.stringify(formData(e.target))});e.target.reset();await loadProducts();notice("Produto cadastrado.")}catch(err){notice(err.message,true)}};
 $("#supplier-form").onsubmit=async e=>{e.preventDefault();try{await api("/api/suppliers",{method:"POST",body:JSON.stringify(formData(e.target))});e.target.reset();await loadSuppliers();notice("Fornecedor cadastrado.")}catch(err){notice(err.message,true)}};
 $("#stock-form").onsubmit=async e=>{e.preventDefault();try{const d=formData(e.target),id=d.product_id;delete d.product_id;if(!d.unit_cost)d.unit_cost=null;await api("/api/products/"+id+"/inventory/movements",{method:"POST",body:JSON.stringify(d)});const s=await api("/api/products/"+id+"/stock");$("#stock-result").textContent=s.sku+" · "+s.description+" · Saldo: "+s.quantity+" "+s.unit;notice("Movimento registrado.")}catch(err){notice(err.message,true)}};
