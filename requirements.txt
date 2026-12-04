@@ -1,5 +1,5 @@
 # API e persistência
-fastapi>=0.115,<1
+fastapi>=0.115,<0.120
 uvicorn[standard]>=0.30,<1
 SQLAlchemy>=2.0,<3
 pydantic>=2.8,<3
