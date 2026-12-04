@@ -241,7 +241,7 @@ class ProductApiTests(unittest.TestCase):
 
         self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
-        self.assertEqual(stock.json()["quantity"], "0")
+        self.assertEqual(Decimal(stock.json()["quantity"]), Decimal("0"))
         movements = self.client.get(
             f"/api/products/{product_id}/inventory/movements", headers=headers
         )
@@ -320,7 +320,7 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(cancelled.status_code, 200, cancelled.text)
         self.assertEqual(cancelled.json()["status"], "CANCELLED")
         stock = self.client.get(f"/api/products/{product.json()['id']}/stock", headers=headers)
-        self.assertEqual(stock.json()["quantity"], "0.000")
+        self.assertEqual(Decimal(stock.json()["quantity"]), Decimal("0"))
         audit = self.client.get(f"/api/purchases/{purchase_id}/audit", headers=headers)
         self.assertEqual(audit.json()[0]["action"], "CANCELLED")
 
