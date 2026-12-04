@@ -67,7 +67,7 @@ def main():
 
                 page.get_by_label("SKU / Código").fill("E2E-PROD-001")
                 page.locator("#product-form input[name='barcode']").fill("789000000001")
-                page.get_by_label("Descrição").fill("Produto E2E")
+                page.locator("#product-form").get_by_label("Descrição").fill("Produto E2E")
                 page.get_by_label("Marca").fill("Teste")
                 page.get_by_label("Categoria").fill("Homologação")
                 page.get_by_label("Preço de venda (R$)").fill("20.00")
