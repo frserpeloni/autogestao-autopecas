@@ -23,6 +23,7 @@ class ProductCreate(BaseModel):
     category: str | None = Field(default=None, max_length=100)
     subcategory: str | None = Field(default=None, max_length=100)
     unit: str = Field(default="UN", min_length=1, max_length=12)
+    sale_price: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=14, decimal_places=2)
 
 class ProductRead(ProductCreate):
     model_config = ConfigDict(from_attributes=True)
@@ -111,3 +112,29 @@ class PurchaseRead(BaseModel):
 
 class PurchaseUpdate(PurchaseCreate):
     pass
+
+
+class CashRegisterOpen(BaseModel):
+    opening_float: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+
+class CashMovementCreate(BaseModel):
+    movement_type: Literal["SANGRIA", "SUPRIMENTO"]
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    notes: str | None = Field(default=None, max_length=300)
+
+class SaleItemCreate(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    discount: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=14, decimal_places=2)
+
+class SalePaymentCreate(BaseModel):
+    method: Literal["DINHEIRO", "PIX", "CARTAO"]
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    machine: str | None = Field(default=None, max_length=80)
+
+class SaleCreate(BaseModel):
+    idempotency_key: str = Field(min_length=8, max_length=80)
+    items: list[SaleItemCreate] = Field(min_length=1, max_length=200)
+    payments: list[SalePaymentCreate] = Field(min_length=1, max_length=10)
+    discount_authorizer_username: str | None = Field(default=None, max_length=80)
+    discount_authorizer_password: str | None = Field(default=None, max_length=256)
