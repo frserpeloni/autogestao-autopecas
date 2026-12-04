@@ -286,6 +286,60 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(len(movements.json()), 1)
 
 
+    def test_open_purchase_can_be_edited_and_audit_is_recorded(self):
+        headers = self.tokens["empresa-a"]
+        supplier = self.client.post("/api/suppliers", headers=headers, json={"name":"Fornecedor Editável"})
+        p1 = self.client.post("/api/products", headers=headers, json={"sku":"EDIT-01","description":"Produto antigo"})
+        p2 = self.client.post("/api/products", headers=headers, json={"sku":"EDIT-02","description":"Produto novo"})
+        purchase = self.client.post("/api/purchases", headers=headers, json={
+            "supplier_id": supplier.json()["id"], "number":"PED-EDIT-01",
+            "items":[{"product_id":p1.json()["id"],"quantity":"2.000","unit_cost":"4.0000"}]
+        })
+        purchase_id = purchase.json()["id"]
+        updated = self.client.put(f"/api/purchases/{purchase_id}", headers=headers, json={
+            "supplier_id": supplier.json()["id"], "number":"PED-EDIT-01",
+            "notes":"Conferido", "items":[{"product_id":p2.json()["id"],"quantity":"3.000","unit_cost":"7.0000"}]
+        })
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(updated.json()["items"][0]["product_id"], p2.json()["id"])
+        audit = self.client.get(f"/api/purchases/{purchase_id}/audit", headers=headers)
+        self.assertEqual(audit.status_code, 200)
+        self.assertEqual(audit.json()[0]["action"], "UPDATED")
+        self.assertEqual(audit.json()[0]["actor"], "admin")
+
+    def test_open_purchase_can_be_cancelled_without_stock_change(self):
+        headers = self.tokens["empresa-a"]
+        supplier = self.client.post("/api/suppliers", headers=headers, json={"name":"Fornecedor Cancelável"})
+        product = self.client.post("/api/products", headers=headers, json={"sku":"CANCEL-01","description":"Produto cancelável"})
+        purchase = self.client.post("/api/purchases", headers=headers, json={
+            "supplier_id": supplier.json()["id"], "number":"PED-CANCEL-01",
+            "items":[{"product_id":product.json()["id"],"quantity":"6.000","unit_cost":"2.0000"}]
+        })
+        purchase_id = purchase.json()["id"]
+        cancelled = self.client.delete(f"/api/purchases/{purchase_id}", headers=headers)
+        self.assertEqual(cancelled.status_code, 200, cancelled.text)
+        self.assertEqual(cancelled.json()["status"], "CANCELLED")
+        stock = self.client.get(f"/api/products/{product.json()['id']}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "0.000")
+        audit = self.client.get(f"/api/purchases/{purchase_id}/audit", headers=headers)
+        self.assertEqual(audit.json()[0]["action"], "CANCELLED")
+
+    def test_received_purchase_cannot_be_edited_or_cancelled(self):
+        headers = self.tokens["empresa-a"]
+        supplier = self.client.post("/api/suppliers", headers=headers, json={"name":"Fornecedor Recebido"})
+        product = self.client.post("/api/products", headers=headers, json={"sku":"LOCK-01","description":"Produto bloqueado"})
+        purchase = self.client.post("/api/purchases", headers=headers, json={
+            "supplier_id": supplier.json()["id"], "number":"PED-LOCK-01",
+            "items":[{"product_id":product.json()["id"],"quantity":"1.000","unit_cost":"2.0000"}]
+        })
+        purchase_id = purchase.json()["id"]
+        self.assertEqual(self.client.post(f"/api/purchases/{purchase_id}/receive", headers=headers).status_code, 200)
+        payload = {"supplier_id":supplier.json()["id"],"number":"PED-LOCK-01",
+                   "items":[{"product_id":product.json()["id"],"quantity":"2.000","unit_cost":"2.0000"}]}
+        self.assertEqual(self.client.put(f"/api/purchases/{purchase_id}", headers=headers, json=payload).status_code, 409)
+        self.assertEqual(self.client.delete(f"/api/purchases/{purchase_id}", headers=headers).status_code, 409)
+
+
 
 if __name__ == "__main__":
     unittest.main()
