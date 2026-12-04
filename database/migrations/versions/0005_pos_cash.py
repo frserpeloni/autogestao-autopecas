@@ -23,6 +23,7 @@ def upgrade():
         sa.Column("closed_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.create_index("ix_cash_registers_company_id", "cash_registers", ["company_id"])
+    op.create_index("uq_cash_registers_one_open_per_company", "cash_registers", ["company_id"], unique=True, sqlite_where=sa.text("status = 'OPEN'"), postgresql_where=sa.text("status = 'OPEN'"))
 
     op.create_table(
         "cash_movements",
@@ -99,6 +100,7 @@ def downgrade():
     op.drop_index("ix_cash_movements_register_id", table_name="cash_movements")
     op.drop_index("ix_cash_movements_company_id", table_name="cash_movements")
     op.drop_table("cash_movements")
+    op.drop_index("uq_cash_registers_one_open_per_company", table_name="cash_registers")
     op.drop_index("ix_cash_registers_company_id", table_name="cash_registers")
     op.drop_table("cash_registers")
     op.drop_column("users", "discount_limit_pct")
