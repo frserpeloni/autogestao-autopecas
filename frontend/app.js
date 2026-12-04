@@ -207,7 +207,19 @@ async function loadPayables(filters={}){
   if(filters.due_from)query.set("due_from",filters.due_from);
   if(filters.due_to)query.set("due_to",filters.due_to);
   const rows=await api("/api/finance/payables?"+query.toString());
-  $("#payables-list").innerHTML=rows.map(p=>'<tr><td>'+esc(p.due_date)+'</td><td>'+esc(p.supplier_name)+'</td><td>'+esc(p.description)+'</td><td>'+esc(p.document_number||"")+'</td><td>'+money(p.amount)+'</td><td>'+esc(p.status==="OPEN"?"Em aberto":p.status==="PAID"?"Pago":"Cancelado")+'</td><td>'+esc(p.payment_method||"")+'</td><td>'+(p.status==="OPEN"?'<button type="button" data-payable-pay="'+p.id+'">Pagar</button> <button type="button" class="secondary" data-payable-cancel="'+p.id+'">Cancelar</button>':"")+'</td></tr>').join("")||'<tr><td colspan="8">Nenhum título encontrado.</td></tr>';
+  const today=new Date().toLocaleDateString("en-CA");
+  const totals=rows.reduce((sum,p)=>{
+   const amount=Number(p.amount||0);
+   if(p.status==="OPEN"){sum.open+=amount;if(p.due_date<today)sum.overdue+=amount;}
+   if(p.status==="PAID")sum.paid+=amount;
+   return sum;
+  },{open:0,overdue:0,paid:0});
+  $("#payable-summary").textContent="Em aberto: "+money(totals.open)+" | Vencido: "+money(totals.overdue)+" | Pago: "+money(totals.paid)+" | Valores do resultado filtrado.";
+  $("#payables-list").innerHTML=rows.map(p=>{
+   const overdue=p.status==="OPEN"&&p.due_date<today;
+   const status=overdue?"Vencido":p.status==="OPEN"?"Em aberto":p.status==="PAID"?"Pago":"Cancelado";
+   return '<tr><td>'+esc(p.due_date)+'</td><td>'+esc(p.supplier_name)+'</td><td>'+esc(p.description)+'</td><td>'+esc(p.document_number||"")+'</td><td>'+money(p.amount)+'</td><td>'+esc(status)+'</td><td>'+esc(p.payment_method||"")+'</td><td>'+(p.status==="OPEN"?'<button type="button" data-payable-pay="'+p.id+'">Pagar</button> <button type="button" class="secondary" data-payable-cancel="'+p.id+'">Cancelar</button>':"")+'</td></tr>';
+  }).join("")||'<tr><td colspan="8">Nenhum título encontrado.</td></tr>';
   $("#payable-result").textContent=rows.length+" título(s) encontrado(s).";
  }catch(err){$("#payable-result").textContent=err.message;notice(err.message,true)}
 }
