@@ -526,10 +526,10 @@ class ProductApiTests(unittest.TestCase):
             self.assertEqual(incoming.status_code, 201, incoming.text)
             sale = self.client.post("/api/sales", headers=headers, json={
                 "idempotency_key":"relatorio-gerencial-teste-001",
-                "items":[{"product_id":product_id,"quantity":"1.000","discount":"0.00"}],
+                "items":[{"product_id":product_id,"quantity":"1.000","discount":"5.00"}],
                 "payments":[
-                    {"method":"DINHEIRO","amount":"12.00"},
-                    {"method":"CARTAO","amount":"18.00","machine":"Maquininha A"}
+                    {"method":"DINHEIRO","amount":"10.00"},
+                    {"method":"CARTAO","amount":"15.00","machine":"Maquininha A"}
                 ]
             })
             self.assertEqual(sale.status_code, 201, sale.text)
@@ -539,13 +539,26 @@ class ProductApiTests(unittest.TestCase):
             data = report.json()
             self.assertEqual(data["sales_count"], 1)
             self.assertEqual(Decimal(data["subtotal"]), Decimal("30.00"))
-            self.assertEqual(Decimal(data["discount_total"]), Decimal("0.00"))
-            self.assertEqual(Decimal(data["total"]), Decimal("30.00"))
-            self.assertEqual(Decimal(data["average_ticket"]), Decimal("30.00"))
+            self.assertEqual(Decimal(data["discount_total"]), Decimal("5.00"))
+            self.assertEqual(Decimal(data["total"]), Decimal("25.00"))
+            self.assertEqual(Decimal(data["average_ticket"]), Decimal("25.00"))
             self.assertEqual({(p["method"], p["machine"]): Decimal(p["total"]) for p in data["payments"]},
-                             {("DINHEIRO", None): Decimal("12.00"), ("CARTAO", "Maquininha A"): Decimal("18.00")})
+                             {("DINHEIRO", None): Decimal("10.00"), ("CARTAO", "Maquininha A"): Decimal("15.00")})
             self.assertEqual(data["operators"][0]["operator"], "admin")
             self.assertEqual(data["operators"][0]["sales_count"], 1)
+            self.assertEqual(Decimal(data["operators"][0]["subtotal"]), Decimal("30.00"))
+            self.assertEqual(Decimal(data["operators"][0]["discount_total"]), Decimal("5.00"))
+            self.assertEqual(Decimal(data["operators"][0]["total"]), Decimal("25.00"))
+
+            from datetime import datetime, timedelta, timezone
+            sale_date = datetime.fromisoformat(sale.json()["created_at"].replace("Z", "+00:00"))
+            local_date = sale_date.astimezone(timezone(timedelta(hours=-3))).date().isoformat()
+            filtered = self.client.get(
+                f"/api/reports/sales?date_from={local_date}&date_to={local_date}", headers=headers
+            )
+            self.assertEqual(filtered.status_code, 200, filtered.text)
+            self.assertEqual(filtered.json()["sales_count"], 1)
+            self.assertEqual(Decimal(filtered.json()["total"]), Decimal("25.00"))
 
             foreign = self.client.get("/api/reports/sales", headers=self.tokens["empresa-b"])
             self.assertEqual(foreign.status_code, 200, foreign.text)
