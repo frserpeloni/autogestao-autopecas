@@ -45,11 +45,20 @@
         <div class="table-wrap"><table><thead><tr><th>Produto</th><th>Qtd.</th><th>Preço</th><th>Desconto</th><th>Total</th><th></th></tr></thead><tbody id="pos-cart"></tbody></table></div>
         <p id="pos-total" class="result">Subtotal: R$ 0,00 | Descontos: R$ 0,00 | Total: R$ 0,00</p>
         <h3>Pagamento</h3>
-        <form id="pos-payment-form" class="form-grid">
-          <label>Forma<select name="method"><option value="DINHEIRO">Dinheiro</option><option value="PIX">PIX</option><option value="CARTAO">Cartão</option></select></label>
-          <label>Valor recebido (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label>
-          <label>Máquina de cartão<input name="machine" maxlength="80"></label>
-          <button>Finalizar venda</button>
+        <form id="pos-payment-form">
+          <div id="pos-payment-rows" class="form-grid">
+            <div class="form-grid pos-payment-row">
+              <label>Forma<select name="method"><option value="DINHEIRO">Dinheiro</option><option value="PIX">PIX</option><option value="CARTAO">Cartão</option></select></label>
+              <label>Valor do pagamento (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label>
+              <label>Máquina de cartão<input name="machine" maxlength="80"></label>
+              <button type="button" class="secondary remove-payment" disabled>Remover</button>
+            </div>
+          </div>
+          <div class="form-grid">
+            <button type="button" id="add-payment" class="secondary">Adicionar forma de pagamento</button>
+            <button type="submit">Finalizar venda</button>
+          </div>
+          <p id="pos-payment-total" class="hint">Pagamentos: R$ 0,00</p>
         </form>
         <p class="hint">Descontos acima do limite do operador exigem autorização de administrador ou proprietário. Esta versão ainda não emite documento fiscal.</p>
         <div id="pos-result" class="result"></div>
