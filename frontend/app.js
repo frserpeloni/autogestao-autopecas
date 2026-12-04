@@ -84,44 +84,7 @@ $("#supplier-form").onsubmit=async e=>{e.preventDefault();try{await api("/api/su
 $("#stock-form").onsubmit=async e=>{e.preventDefault();try{const d=formData(e.target),id=d.product_id;delete d.product_id;if(!d.unit_cost)d.unit_cost=null;await api("/api/products/"+id+"/inventory/movements",{method:"POST",body:JSON.stringify(d)});const s=await api("/api/products/"+id+"/stock");$("#stock-result").textContent=s.sku+" · "+s.description+" · Saldo: "+s.quantity+" "+s.unit;notice("Movimento registrado.")}catch(err){notice(err.message,true)}};
 $("#stock-product").onchange=async e=>{if(!e.target.value)return;try{await loadStockBalance(e.target.value)}catch(err){notice(err.message,true)}};
 $("#purchase-form").onsubmit=async e=>{e.preventDefault();try{const d=formData(e.target);const items=[...document.querySelectorAll(".purchase-item-row")].map(row=>({product_id:Number(row.querySelector(".purchase-product").value),quantity:row.querySelector(".purchase-quantity").value,unit_cost:row.querySelector(".purchase-unit-cost").value}));if(!items.length||items.some(item=>!item.product_id||!item.quantity||!item.unit_cost))throw new Error("Preencha todos os campos dos produtos.");const body={supplier_id:Number(d.supplier_id),number:d.number,notes:d.notes||null,items};const editing=state.editingPurchaseId;const p=await api(editing?"/api/purchases/"+editing:"/api/purchases",{method:editing?"PUT":"POST",body:JSON.stringify(body)});$("#purchase-result").textContent="Compra "+p.number+(editing?" atualizada":" salva")+" em aberto com "+p.items.length+" item(ns). O estoque ainda não foi alterado.";state.editingPurchaseId=null;e.target.reset();$("#purchase-form button[type=submit]").textContent="Salvar compra em aberto";$("#purchase-items").innerHTML="";
-async function loadPayables(filters={}){
- try{
-  const query=new URLSearchParams();
-  if(filters.status)query.set("status",filters.status);
-  if(filters.due_from)query.set("due_from",filters.due_from);
-  if(filters.due_to)query.set("due_to",filters.due_to);
-  const rows=await api("/api/finance/payables?"+query.toString());
-  $("#payables-list").innerHTML=rows.map(p=>'<tr><td>'+esc(p.due_date)+'</td><td>'+esc(p.supplier_name)+'</td><td>'+esc(p.description)+'</td><td>'+esc(p.document_number||"")+'</td><td>'+money(p.amount)+'</td><td>'+esc(p.status==="OPEN"?"Em aberto":p.status==="PAID"?"Pago":"Cancelado")+'</td><td>'+esc(p.payment_method||"")+'</td><td>'+(p.status==="OPEN"?'<button type="button" data-payable-pay="'+p.id+'">Pagar</button> <button type="button" class="secondary" data-payable-cancel="'+p.id+'">Cancelar</button>':"")+'</td></tr>').join("")||'<tr><td colspan="8">Nenhum título encontrado.</td></tr>';
-  $("#payable-result").textContent=rows.length+" título(s) encontrado(s).";
- }catch(err){$("#payable-result").textContent=err.message;notice(err.message,true)}
-}
-$("#payable-form").addEventListener("submit",async e=>{
- e.preventDefault();
- try{
-  const d=formData(e.target);
-  await api("/api/finance/payables",{method:"POST",body:JSON.stringify({supplier_id:Number(d.supplier_id),description:d.description,document_number:d.document_number||null,amount:d.amount,due_date:d.due_date,notes:d.notes||null})});
-  e.target.reset();await loadPayables();notice("Título lançado em contas a pagar.");
- }catch(err){notice(err.message,true)}
-});
-$("#payable-filter-form").addEventListener("submit",e=>{e.preventDefault();loadPayables(formData(e.target));});
-$("#payable-clear-filter").addEventListener("click",()=>{$("#payable-filter-form").reset();loadPayables();});
-$("#payables-list").addEventListener("click",async e=>{
- const pay=e.target.closest("[data-payable-pay]"),cancel=e.target.closest("[data-payable-cancel]");
- if(pay){
-  const method=window.prompt("Informe a forma de pagamento, por exemplo PIX, dinheiro ou cartão:");
-  if(!method)return;
-  pay.disabled=true;
-  try{await api("/api/finance/payables/"+pay.dataset.payablePay+"/pay",{method:"POST",body:JSON.stringify({payment_method:method})});await loadPayables(formData($("#payable-filter-form")));notice("Pagamento registrado.");}
-  catch(err){notice(err.message,true);pay.disabled=false}
- }
- if(cancel){
-  if(!window.confirm("Cancelar este título? O histórico será preservado."))return;
-  cancel.disabled=true;
-  try{await api("/api/finance/payables/"+cancel.dataset.payableCancel+"/cancel",{method:"POST"});await loadPayables(formData($("#payable-filter-form")));notice("Título cancelado.");}
-  catch(err){notice(err.message,true);cancel.disabled=false}
- }
-});
-\naddPurchaseItemRow();await loadPurchases();notice("Compra salva. Confirme o recebimento quando a mercadoria chegar.")}catch(err){notice(err.message,true)}};
+addPurchaseItemRow();await loadPurchases();notice("Compra salva. Confirme o recebimento quando a mercadoria chegar.")}catch(err){notice(err.message,true)}};
 $("#purchases-list").addEventListener("click",async e=>{
  const edit=e.target.closest("button[data-edit]"),cancel=e.target.closest("button[data-cancel]"),receive=e.target.closest("button[data-receive]");
  if(edit){try{const p=await api("/api/purchases/"+edit.dataset.edit);if(p.status!=="OPEN")throw new Error("Somente compras em aberto podem ser alteradas.");state.editingPurchaseId=p.id;$("#purchase-supplier").value=String(p.supplier_id);$("#purchase-form [name=number]").value=p.number;$("#purchase-form [name=notes]").value=p.notes||"";$("#purchase-items").innerHTML="";for(const item of p.items){addPurchaseItemRow();const row=document.querySelector("#purchase-items .purchase-item-row:last-child");row.querySelector(".purchase-product").value=String(item.product_id);row.querySelector(".purchase-quantity").value=item.quantity;row.querySelector(".purchase-unit-cost").value=item.unit_cost;}$("#purchase-form button[type=submit]").textContent="Salvar alterações";$("#purchase-result").textContent="Editando compra "+p.number+". O estoque permanece inalterado.";document.querySelector('[data-tab="purchases"]').click();}catch(err){notice(err.message,true)}return;}
@@ -235,3 +198,43 @@ $("#cash-movement-form").addEventListener("submit",async e=>{
  try{const d=formData(e.target);await api("/api/cash-registers/"+state.registerId+"/movements",{method:"POST",body:JSON.stringify(d)});e.target.reset();notice("Movimento de caixa registrado.");}
  catch(err){notice(err.message,true)}
 });
+
+
+async function loadPayables(filters={}){
+ try{
+  const query=new URLSearchParams();
+  if(filters.status)query.set("status",filters.status);
+  if(filters.due_from)query.set("due_from",filters.due_from);
+  if(filters.due_to)query.set("due_to",filters.due_to);
+  const rows=await api("/api/finance/payables?"+query.toString());
+  $("#payables-list").innerHTML=rows.map(p=>'<tr><td>'+esc(p.due_date)+'</td><td>'+esc(p.supplier_name)+'</td><td>'+esc(p.description)+'</td><td>'+esc(p.document_number||"")+'</td><td>'+money(p.amount)+'</td><td>'+esc(p.status==="OPEN"?"Em aberto":p.status==="PAID"?"Pago":"Cancelado")+'</td><td>'+esc(p.payment_method||"")+'</td><td>'+(p.status==="OPEN"?'<button type="button" data-payable-pay="'+p.id+'">Pagar</button> <button type="button" class="secondary" data-payable-cancel="'+p.id+'">Cancelar</button>':"")+'</td></tr>').join("")||'<tr><td colspan="8">Nenhum título encontrado.</td></tr>';
+  $("#payable-result").textContent=rows.length+" título(s) encontrado(s).";
+ }catch(err){$("#payable-result").textContent=err.message;notice(err.message,true)}
+}
+$("#payable-form").addEventListener("submit",async e=>{
+ e.preventDefault();
+ try{
+  const d=formData(e.target);
+  await api("/api/finance/payables",{method:"POST",body:JSON.stringify({supplier_id:Number(d.supplier_id),description:d.description,document_number:d.document_number||null,amount:d.amount,due_date:d.due_date,notes:d.notes||null})});
+  e.target.reset();await loadPayables();notice("Título lançado em contas a pagar.");
+ }catch(err){notice(err.message,true)}
+});
+$("#payable-filter-form").addEventListener("submit",e=>{e.preventDefault();loadPayables(formData(e.target));});
+$("#payable-clear-filter").addEventListener("click",()=>{$("#payable-filter-form").reset();loadPayables();});
+$("#payables-list").addEventListener("click",async e=>{
+ const pay=e.target.closest("[data-payable-pay]"),cancel=e.target.closest("[data-payable-cancel]");
+ if(pay){
+  const method=window.prompt("Informe a forma de pagamento, por exemplo PIX, dinheiro ou cartão:");
+  if(!method)return;
+  pay.disabled=true;
+  try{await api("/api/finance/payables/"+pay.dataset.payablePay+"/pay",{method:"POST",body:JSON.stringify({payment_method:method})});await loadPayables(formData($("#payable-filter-form")));notice("Pagamento registrado.");}
+  catch(err){notice(err.message,true);pay.disabled=false}
+ }
+ if(cancel){
+  if(!window.confirm("Cancelar este título? O histórico será preservado."))return;
+  cancel.disabled=true;
+  try{await api("/api/finance/payables/"+cancel.dataset.payableCancel+"/cancel",{method:"POST"});await loadPayables(formData($("#payable-filter-form")));notice("Título cancelado.");}
+  catch(err){notice(err.message,true);cancel.disabled=false}
+ }
+});
+\n
