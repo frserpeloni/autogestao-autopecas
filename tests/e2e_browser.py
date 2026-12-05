@@ -143,6 +143,7 @@ def main():
                 assert quantity_input.input_value() == "6", quantity_input.input_value()
                 page.locator("#purchase-items .purchase-unit-cost").fill("19")
                 print("Quantidade após preencher custo:", quantity_input.input_value())
+                print("Eventos do campo quantidade:", page.evaluate("window.__purchaseFieldEvents"))
                 assert quantity_input.input_value() == "6", quantity_input.input_value()
                 page.evaluate("""() => { window.__purchaseSubmitSnapshot = null; document.querySelector("#purchase-form").addEventListener("submit", () => { window.__purchaseSubmitSnapshot = {rows: document.querySelectorAll("#purchase-items .purchase-item-row").length, quantities: Array.from(document.querySelectorAll("#purchase-items .purchase-quantity")).map(input => input.value), costs: Array.from(document.querySelectorAll("#purchase-items .purchase-unit-cost")).map(input => input.value)}; }, true); }""")
                 with page.expect_response(
