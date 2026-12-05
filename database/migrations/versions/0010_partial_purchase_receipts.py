@@ -28,6 +28,7 @@ def upgrade():
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("company_id", sa.String(64), nullable=False),
         sa.Column("purchase_id", sa.Integer(), nullable=False),
+        sa.Column("idempotency_key", sa.String(80), nullable=False),
         sa.Column("branch_id", sa.Integer(), nullable=True),
         sa.Column("pos_id", sa.Integer(), nullable=True),
         sa.Column("received_by", sa.String(80), nullable=False),
@@ -46,6 +47,10 @@ def upgrade():
         sa.UniqueConstraint(
             "company_id", "id", "purchase_id",
             name="uq_purchase_receipts_company_id_purchase",
+        ),
+        sa.UniqueConstraint(
+            "company_id", "idempotency_key",
+            name="uq_purchase_receipts_company_idempotency",
         ),
         sa.CheckConstraint(
             "(branch_id IS NULL AND pos_id IS NULL) OR (branch_id IS NOT NULL AND pos_id IS NOT NULL)",
@@ -107,10 +112,11 @@ def upgrade():
     op.execute(
         """
         INSERT INTO purchase_receipts
-            (company_id, purchase_id, branch_id, pos_id, received_by, received_at, notes)
+            (company_id, purchase_id, idempotency_key, branch_id, pos_id, received_by, received_at, notes)
         SELECT
             company_id,
             id,
+            'LEGACY_PURCHASE:' || CAST(id AS VARCHAR(20)),
             NULL,
             NULL,
             COALESCE(received_by, 'LEGACY_UNASSIGNED'),
