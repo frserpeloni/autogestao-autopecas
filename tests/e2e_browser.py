@@ -1,4 +1,4 @@
-"""Browser-level homologation for the complete product, supplier, stock and purchase flow."""
+"""Browser-level homologation for the operational context and commercial flow."""
 import os
 import subprocess
 import tempfile
@@ -27,6 +27,48 @@ def wait_for_server(process, timeout=45):
     raise TimeoutError("Servidor não ficou pronto dentro do prazo.")
 
 
+def seed_operational_context(python, env):
+    seed_code = """
+from datetime import datetime, timezone
+from sqlalchemy import select
+from backend.app.database import Base, engine, SessionLocal
+from backend.app.models import Company, User, Branch, PointOfSale, UserBranchAccess
+
+Base.metadata.create_all(bind=engine)
+with SessionLocal() as db:
+    company = db.get(Company, "tiger")
+    if company is None:
+        company = Company(id="tiger", display_name="Tiger Auto Peças", active=True)
+        db.add(company)
+        db.flush()
+    user = db.scalar(select(User).where(User.company_id == "tiger", User.username == "admin"))
+    branch = db.scalar(select(Branch).where(Branch.company_id == "tiger", Branch.code == "01"))
+    if branch is None:
+        branch = Branch(company_id="tiger", code="01", name="Matriz")
+        db.add(branch)
+        db.flush()
+    pos = db.scalar(select(PointOfSale).where(PointOfSale.company_id == "tiger", PointOfSale.branch_id == branch.id, PointOfSale.code == "PDV-01"))
+    if pos is None:
+        pos = PointOfSale(company_id="tiger", branch_id=branch.id, code="PDV-01", name="Balcão 1")
+        db.add(pos)
+        db.flush()
+    access = db.scalar(select(UserBranchAccess).where(
+        UserBranchAccess.company_id == "tiger",
+        UserBranchAccess.user_id == user.id,
+        UserBranchAccess.branch_id == branch.id,
+        UserBranchAccess.revoked_at.is_(None),
+    ))
+    if access is None:
+        db.add(UserBranchAccess(
+            company_id="tiger", user_id=user.id, branch_id=branch.id,
+            granted_by_user_id=user.id, reason="Fixture E2E",
+            created_at=datetime.now(timezone.utc),
+        ))
+    db.commit()
+"""
+    subprocess.run([python, "-c", seed_code], cwd=ROOT, env=env, check=True)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="autogestao-e2e-") as temp_dir:
         database = Path(temp_dir) / "e2e.sqlite3"
@@ -46,6 +88,7 @@ def main():
             [python, "scripts/bootstrap_admin.py"],
             cwd=ROOT, env=env, check=True,
         )
+        seed_operational_context(python, env)
         server = subprocess.Popen(
             [python, "-m", "uvicorn", "backend.app.main:app",
              "--host", "127.0.0.1", "--port", "8765"],
@@ -63,6 +106,10 @@ def main():
                 page.get_by_label("Usuário").fill("admin")
                 page.get_by_label("Senha").fill("E2E-Password-2026!")
                 page.get_by_role("button", name="Entrar").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="01 · Matriz")
+                page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
+                page.get_by_role("button", name="Entrar no PDV").click()
                 page.locator("#app-panel").wait_for(state="visible")
 
                 page.get_by_label("SKU / Código").fill("E2E-PROD-001")
