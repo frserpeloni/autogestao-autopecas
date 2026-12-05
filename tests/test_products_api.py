@@ -574,7 +574,23 @@ class ProductApiTests(unittest.TestCase):
 
 
     def test_manual_payable_lifecycle_and_company_isolation(self):
-        headers = self.tokens["empresa-a"]
+        from sqlalchemy import select
+        from backend.app.database import SessionLocal
+        from backend.app.models import User
+        from backend.app.security import hash_password
+        from backend.app.authorization import grant_permission
+
+        with SessionLocal() as db:
+            db.add(User(
+                company_id="empresa-a", username="admin-finance",
+                password_hash=hash_password("senha-finance"), role="admin",
+            ))
+            db.commit()
+        finance_login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "admin-finance", "password": "senha-finance"
+        })
+        self.assertEqual(finance_login.status_code, 200, finance_login.text)
+        headers = {"Authorization": "Bearer " + finance_login.json()["access_token"]}
         supplier = self.client.post("/api/suppliers", headers=headers, json={"name": "Fornecedor Financeiro"})
         self.assertEqual(supplier.status_code, 201, supplier.text)
         created = self.client.post("/api/finance/payables", headers=headers, json={
@@ -626,7 +642,7 @@ class ProductApiTests(unittest.TestCase):
 
         with SessionLocal() as db:
             admin = db.scalar(select(User).where(
-                User.company_id == "empresa-a", User.username == "admin"
+                User.company_id == "empresa-a", User.username == "admin-finance"
             ))
             owner = User(
                 company_id="empresa-a", username="owner-finance",
@@ -638,7 +654,7 @@ class ProductApiTests(unittest.TestCase):
             grant_permission(db, owner, admin, "payable.cancel", "Responsável financeiro autorizado")
 
         refreshed_login = self.client.post("/api/auth/login", json={
-            "company_id": "empresa-a", "username": "admin", "password": "senha-a"
+            "company_id": "empresa-a", "username": "admin-finance", "password": "senha-finance"
         })
         self.assertEqual(refreshed_login.status_code, 200, refreshed_login.text)
         headers = {"Authorization": "Bearer " + refreshed_login.json()["access_token"]}
