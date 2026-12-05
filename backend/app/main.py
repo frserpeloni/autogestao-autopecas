@@ -21,10 +21,10 @@ def create_development_tables():
     environment = os.getenv("AUTOGESTAO_ENV", "development").lower()
     auto_create = os.getenv("AUTOGESTAO_AUTO_CREATE_SCHEMA")
 
-    if environment != "development":
+    if environment not in {"development", "test"}:
         if auto_create and auto_create.lower() == "true":
             raise RuntimeError(
-                "AUTOGESTAO_AUTO_CREATE_SCHEMA não é permitido fora do ambiente development."
+                "AUTOGESTAO_AUTO_CREATE_SCHEMA não é permitido fora de development/test."
             )
         return
 
