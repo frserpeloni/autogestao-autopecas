@@ -51,7 +51,7 @@ Produtos e aplicações permanecem no nível da empresa. Movimentos devem recebe
 - `DELETE /api/purchases/{purchase_id}`
 - `GET /api/purchases/{purchase_id}/audit`
 
-O recebimento atual é integral: percorre todos os itens e gera movimentos IN. Não existe entidade de recebimento parcial. Antes de alterar, decidir se uma compra poderá ter várias entregas, quantidades parciais e filiais receptoras diferentes.
+O recebimento atual é integral: percorre todos os itens e gera movimentos IN. Não existe entidade de recebimento parcial. Regra aprovada: implementar recebimentos parciais múltiplos, inclusive em filiais diferentes, com saldo pendente por item e bloqueio de recebimento acima da quantidade comprada sem autorização.
 
 ### Caixa e vendas
 - `POST /api/cash-registers`
@@ -70,7 +70,7 @@ A abertura e a consulta de caixa atuais procuram qualquer caixa aberto na empres
 - `POST /api/finance/payables/{payable_id}/pay`
 - `POST /api/finance/payables/{payable_id}/cancel`
 
-O modelo atual não contém `branch_id` nem rateio. A regra contábil/gerencial precisa ser definida antes de adicionar esse campo.
+O modelo atual não contém `branch_id` nem rateio. Regra aprovada: título pertence à empresa, padrão corporativo, com opção de atribuição integral a uma filial ou rateio por valor/percentual entre filiais.
 
 ## 3. Invariantes que a implementação deve preservar
 
@@ -87,9 +87,18 @@ O modelo atual não contém `branch_id` nem rateio. A regra contábil/gerencial 
 11. Dados históricos sem filial comprovada não recebem atribuição fictícia.
 12. Operações digitadas após contingência manual preservam horário da ocorrência e horário de registro.
 
-## 4. Sequência técnica recomendada, ainda sem execução
+## 4. Regras de negócio aprovadas
 
-1. Aprovar as decisões de negócio pendentes no ADR-0001.
+- Compras aceitam recebimentos parciais e em filiais diferentes, cada recebimento com responsável, horário, itens e quantidades.
+- Contas a pagar pertencem à empresa, com padrão corporativo e opção de filial ou rateio.
+- Proprietário/administrador autorizado pode fechar caixa de outro operador, com justificativa e identificação de todos os responsáveis.
+- Diferenças de caixa exigem justificativa; correções após fechamento geram lançamentos compensatórios auditáveis.
+- Contingência usa formulário físico pré-numerado por filial, com número único, data/hora, funcionário, PDV, itens, valores, descontos, pagamentos e comprovantes.
+- Dados históricos sem filial comprovada recebem classificação técnica `LEGACY_UNASSIGNED`, sem vínculo fictício com filial física.
+
+## 5. Sequência técnica recomendada, ainda sem execução
+
+1. Detalhar as decisões aprovadas no ADR-0001 em especificação de dados, estados e permissões.
 2. Mapear todos os modelos, rotas, schemas, relatórios e testes afetados.
 3. Definir chaves estrangeiras e restrições compostas para isolamento.
 4. Definir a política de dados históricos e filial legada.
@@ -102,7 +111,7 @@ O modelo atual não contém `branch_id` nem rateio. A regra contábil/gerencial 
 11. Homologar em ambiente de teste com dados sintéticos e cenários multiempresa/multifilial.
 12. Produção exige autorização específica, plano de backup, restauração e reversão.
 
-## 5. Testes obrigatórios a planejar
+## 6. Testes obrigatórios a planejar
 
 - Empresa A não consulta nem altera dados da empresa B.
 - Usuário de filial A não consulta nem altera dados da filial B sem permissão.
@@ -117,6 +126,6 @@ O modelo atual não contém `branch_id` nem rateio. A regra contábil/gerencial 
 - Relatórios agregados e filtrados respeitam o escopo de acesso.
 - Migração preserva contagens, valores, vínculos e histórico.
 
-## 6. Limites desta análise
+## 7. Limites desta análise
 
 Esta matriz descreve o código observado em `develop`. Não declara que o modelo proposto já existe. Não executa alterações, migrações, testes, implantação ou contratação. Os PRs existentes permanecem sujeitos a revisão e autorização de merge.
