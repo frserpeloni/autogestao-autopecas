@@ -272,6 +272,7 @@ def main():
                 page.locator('nav button[data-tab="users"]').wait_for(state="visible")
                 page.locator('nav button[data-tab="users"]').click()
                 page.locator("#user-permission-target").select_option(label="operator-e2e · operator")
+                page.locator('#permission-code option[value="purchase.read"]').wait_for(state="attached")
                 page.locator("#permission-code").select_option(label="purchase.read")
                 page.locator("#permission-reason").fill("Permissão temporária para apoio de compras")
                 page.get_by_role("button", name="Conceder permissão").click()
