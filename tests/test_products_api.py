@@ -18,15 +18,22 @@ class ProductApiTests(unittest.TestCase):
         from backend.app.database import SessionLocal
         from backend.app.models import User
         from backend.app.security import hash_password
+        from backend.app.authorization import grant_permission
         cls.client = TestClient(app)
         cls.client.__enter__()
         with SessionLocal() as db:
             db.add_all([
                 User(company_id="empresa-a", username="admin", password_hash=hash_password("senha-a"), role="admin"),
+                User(company_id="empresa-a", username="owner-fixture", password_hash=hash_password("owner-fixture-pass"), role="owner"),
                 User(company_id="empresa-b", username="admin", password_hash=hash_password("senha-b"), role="admin"),
                 User(company_id="empresa-c", username="admin", password_hash=hash_password("senha-c"), role="admin"),
             ])
-            db.commit()
+            db.flush()
+            admin_a = db.query(User).filter_by(company_id="empresa-a", username="admin").one()
+            owner_a = db.query(User).filter_by(company_id="empresa-a", username="owner-fixture").one()
+            grant_permission(db, owner_a, admin_a, "inventory.adjust", "Permissão de ajuste concedida para testes de integração")
+            grant_permission(db, owner_a, admin_a, "discount.limit.manage", "Permissão de limites concedida para testes de integração")
+            grant_permission(db, owner_a, admin_a, "sale.discount.override", "Permissão de desconto concedida para testes de integração")
         cls.tokens = {}
         for company, password in [("empresa-a","senha-a"),("empresa-b","senha-b"),("empresa-c","senha-c")]:
             response = cls.client.post("/api/auth/login", json={"company_id":company,"username":"admin","password":password})
