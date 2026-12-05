@@ -12,7 +12,7 @@ from backend.app.database import get_db
 from backend.app.models import (
     AuthorizationAudit, Branch, Company, PointOfSale, User, UserBranchAccess,
 )
-from backend.app.security import get_current_user
+from backend.app.security import get_authenticated_user, get_current_user, issue_context_token
 
 router = APIRouter(prefix="/api", tags=["organization"])
 
@@ -51,7 +51,7 @@ def _audit(db: Session, actor: User, action: str, target_type: str, target_id: i
 
 
 @router.get("/branches")
-def list_branches(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_branches(user: User = Depends(get_authenticated_user), db: Session = Depends(get_db)):
     if user.role == "owner":
         branches = db.scalars(select(Branch).where(
             Branch.company_id == user.company_id, Branch.active.is_(True)
@@ -73,7 +73,7 @@ def list_branches(user: User = Depends(get_current_user), db: Session = Depends(
 
 
 @router.post("/branches", status_code=201)
-def create_branch(payload: BranchInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_branch(payload: BranchInput, user: User = Depends(get_authenticated_user), db: Session = Depends(get_db)):
     _require_owner(user)
     company = db.get(Company, user.company_id)
     if company is None:
@@ -98,7 +98,7 @@ def create_branch(payload: BranchInput, user: User = Depends(get_current_user), 
 
 
 @router.get("/branches/{branch_id}/pos")
-def list_pos(branch_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_pos(branch_id: int, user: User = Depends(get_authenticated_user), db: Session = Depends(get_db)):
     branch = db.scalar(select(Branch).where(
         Branch.id == branch_id, Branch.company_id == user.company_id, Branch.active.is_(True)
     ))
@@ -122,7 +122,7 @@ def list_pos(branch_id: int, user: User = Depends(get_current_user), db: Session
 
 
 @router.post("/branches/{branch_id}/pos", status_code=201)
-def create_pos(branch_id: int, payload: PosInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_pos(branch_id: int, payload: PosInput, user: User = Depends(get_authenticated_user), db: Session = Depends(get_db)):
     _require_owner(user)
     branch = db.scalar(select(Branch).where(
         Branch.id == branch_id, Branch.company_id == user.company_id, Branch.active.is_(True)
@@ -152,7 +152,7 @@ def grant_branch_access(
     branch_id: int,
     target_user_id: int,
     payload: BranchAccessInput,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     _require_owner(user)
@@ -197,7 +197,7 @@ def revoke_branch_access(
     branch_id: int,
     target_user_id: int,
     payload: BranchAccessInput,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     _require_owner(user)
@@ -220,3 +220,114 @@ def revoke_branch_access(
     _audit(db, user, "branch.access.revoke", "user", target.id, payload.reason.strip())
     db.commit()
     return {"status": "revoked", "user_id": target.id, "branch_id": branch_id}
+
+
+class ContextSelection(BaseModel):
+    branch_id: int = Field(gt=0)
+    pos_id: int = Field(gt=0)
+
+
+def _branch_access(db: Session, user: User, branch_id: int) -> Branch:
+    branch = db.scalar(select(Branch).where(
+        Branch.id == branch_id,
+        Branch.company_id == user.company_id,
+        Branch.active.is_(True),
+    ))
+    if branch is None:
+        raise HTTPException(status_code=404, detail="Filial não encontrada ou inativa.")
+    if user.role != "owner":
+        access = db.scalar(select(UserBranchAccess.id).where(
+            UserBranchAccess.company_id == user.company_id,
+            UserBranchAccess.user_id == user.id,
+            UserBranchAccess.branch_id == branch.id,
+            UserBranchAccess.revoked_at.is_(None),
+        ))
+        if access is None:
+            raise HTTPException(status_code=403, detail="Filial fora do escopo do usuário.")
+    return branch
+
+
+@router.get("/auth/contexts")
+def list_operational_contexts(
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    if user.role == "owner":
+        branches = list(db.scalars(select(Branch).where(
+            Branch.company_id == user.company_id,
+            Branch.active.is_(True),
+        ).order_by(Branch.code)))
+    else:
+        branches = list(db.scalars(
+            select(Branch).join(
+                UserBranchAccess,
+                (UserBranchAccess.company_id == Branch.company_id)
+                & (UserBranchAccess.branch_id == Branch.id),
+            ).where(
+                Branch.company_id == user.company_id,
+                Branch.active.is_(True),
+                UserBranchAccess.user_id == user.id,
+                UserBranchAccess.revoked_at.is_(None),
+            ).order_by(Branch.code)
+        ))
+    result = []
+    for branch in branches:
+        points = list(db.scalars(select(PointOfSale).where(
+            PointOfSale.company_id == user.company_id,
+            PointOfSale.branch_id == branch.id,
+            PointOfSale.active.is_(True),
+        ).order_by(PointOfSale.code)))
+        result.append({
+            "branch": {"id": branch.id, "code": branch.code, "name": branch.name},
+            "points_of_sale": [
+                {"id": point.id, "code": point.code, "name": point.name}
+                for point in points
+            ],
+        })
+    return {"company_id": user.company_id, "contexts": result}
+
+
+def _select_operational_context(
+    payload: ContextSelection, user: User, db: Session,
+):
+    branch = _branch_access(db, user, payload.branch_id)
+    pos = db.scalar(select(PointOfSale).where(
+        PointOfSale.id == payload.pos_id,
+        PointOfSale.company_id == user.company_id,
+        PointOfSale.branch_id == branch.id,
+        PointOfSale.active.is_(True),
+    ))
+    if pos is None:
+        raise HTTPException(status_code=404, detail="PDV não encontrado nesta filial ou está inativo.")
+    token = issue_context_token(user, branch, pos, db)
+    db.commit()
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": 900,
+        "context": {
+            "company_id": user.company_id,
+            "branch_id": branch.id,
+            "branch_name": branch.name,
+            "pos_id": pos.id,
+            "pos_name": pos.name,
+        },
+    }
+
+
+@router.post("/auth/context")
+def select_operational_context(
+    payload: ContextSelection,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    return _select_operational_context(payload, user, db)
+
+
+@router.post("/auth/context/refresh")
+def refresh_operational_context(
+    payload: ContextSelection,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    return _select_operational_context(payload, user, db)
