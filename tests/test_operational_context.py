@@ -70,7 +70,7 @@ class OperationalContextTests(unittest.TestCase):
         )
         with patch.dict(os.environ, {"AUTOGESTAO_REQUIRE_OPERATIONAL_CONTEXT": "true"}):
             with self.assertRaises(HTTPException) as denied:
-                get_current_user(self.credentials(token), self.operator, self.db)
+                get_current_user(self.credentials(token), self.db)
             self.assertEqual(denied.exception.status_code, 409)
 
     def test_context_token_binds_company_branch_and_pos_for_15_minutes(self):
@@ -82,7 +82,7 @@ class OperationalContextTests(unittest.TestCase):
         self.assertEqual(payload["pos_id"], self.pos.id)
         self.assertEqual(payload["exp"] - payload["iat"], 900)
         self.assertEqual(
-            get_current_user(self.credentials(token), self.operator, self.db).id,
+            get_current_user(self.credentials(token), self.db).id,
             self.operator.id,
         )
 
@@ -96,7 +96,7 @@ class OperationalContextTests(unittest.TestCase):
         access.revoked_at = datetime.now(timezone.utc)
         self.db.commit()
         with self.assertRaises(HTTPException) as denied:
-            get_current_user(self.credentials(token), self.operator, self.db)
+            get_current_user(self.credentials(token), self.db)
         self.assertEqual(denied.exception.status_code, 403)
 
     def test_inactive_or_wrong_branch_pos_context_is_rejected(self):
@@ -106,7 +106,7 @@ class OperationalContextTests(unittest.TestCase):
         token = issue_context_token(self.owner, other_branch, self.pos, self.db)
         self.db.commit()
         with self.assertRaises(HTTPException) as denied:
-            get_current_user(self.credentials(token), self.owner, self.db)
+            get_current_user(self.credentials(token), self.db)
         self.assertEqual(denied.exception.status_code, 401)
 
 
