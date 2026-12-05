@@ -133,7 +133,18 @@ def main():
                 browser = playwright.chromium.launch()
                 page = browser.new_page()
                 page_errors = []
+                api_events = []
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
+                page.on("request", lambda request: api_events.append(
+                    {"event": "request", "method": request.method, "url": request.url}
+                    if "/api/auth/context" in request.url or "/api/auth/permissions" in request.url
+                    else None
+                ))
+                page.on("response", lambda response: api_events.append(
+                    {"event": "response", "status": response.status, "url": response.url}
+                    if "/api/auth/context" in response.url or "/api/auth/permissions" in response.url
+                    else None
+                ))
                 page.goto(BASE_URL, wait_until="networkidle")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
@@ -275,9 +286,21 @@ def main():
                 except Exception as error:
                     context_error = page.locator("#context-result").inner_text()
                     notice_error = page.locator("#notice").inner_text()
+                    form_state = page.locator("#context-form").evaluate(
+                        """form => ({
+                            branch: form.querySelector('#context-branch')?.value,
+                            branchOptions: [...form.querySelector('#context-branch').options].map(x => ({value:x.value,text:x.text})),
+                            pos: form.querySelector('#context-pos')?.value,
+                            posOptions: [...form.querySelector('#context-pos').options].map(x => ({value:x.value,text:x.text})),
+                            posDisabled: form.querySelector('#context-pos')?.disabled,
+                            submitDisabled: form.querySelector('button[type=submit]')?.disabled,
+                            valid: form.checkValidity()
+                        })"""
+                    )
                     raise AssertionError(
                         "Falha ao ativar contexto do OWNER. "
                         f"contexto={context_error!r}; aviso={notice_error!r}; "
+                        f"formulario={form_state!r}; eventos_api={api_events!r}; "
                         f"erros_javascript={page_errors!r}"
                     ) from error
                 page.locator('nav button[data-tab="users"]').wait_for(state="visible")
