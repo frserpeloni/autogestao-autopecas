@@ -13,10 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.models import AuthSession, User
+from backend.app.models import AuthSession, Branch, PointOfSale, User, UserBranchAccess
 
 
 TOKEN_TTL_SECONDS = 3600
+CONTEXT_TTL_SECONDS = 900
 PBKDF2_ITERATIONS = 310_000
 bearer = HTTPBearer(auto_error=False)
 
@@ -37,6 +38,12 @@ def _secret() -> bytes:
     return secret
 
 
+def _encode_token(payload: dict) -> str:
+    body = _b64(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+    signature = _b64(hmac.new(_secret(), body.encode("ascii"), hashlib.sha256).digest())
+    return body + "." + signature
+
+
 def _decode_verified_token(token: str) -> dict:
     try:
         body, signature = token.split(".", 1)
@@ -48,11 +55,8 @@ def _decode_verified_token(token: str) -> dict:
             raise ValueError("expired")
         return payload
     except (ValueError, KeyError, TypeError, json.JSONDecodeError):
-        raise HTTPException(
-            status_code=401,
-            detail="Autenticação necessária.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise HTTPException(status_code=401, detail="Autenticação necessária.",
+                            headers={"WWW-Authenticate": "Bearer"})
 
 
 def hash_password(password: str) -> str:
@@ -74,60 +78,7 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
-def issue_token(user: User, db: Session) -> str:
-    now = datetime.now(timezone.utc)
-    jti = secrets.token_urlsafe(32)
-    expires_at = now + timedelta(seconds=TOKEN_TTL_SECONDS)
-    session = AuthSession(
-        jti=jti,
-        company_id=user.company_id,
-        user_id=user.id,
-        permissions_version=user.permissions_version,
-        issued_at=now,
-        expires_at=expires_at,
-    )
-    db.add(session)
-    db.flush()
-    payload = {
-        "typ": "auth",
-        "sub": user.username,
-        "company": user.company_id,
-        "role": user.role,
-        "permissions_version": user.permissions_version,
-        "jti": jti,
-        "iat": int(now.timestamp()),
-        "exp": int(expires_at.timestamp()),
-    }
-    body = _b64(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
-    signature = _b64(hmac.new(_secret(), body.encode("ascii"), hashlib.sha256).digest())
-    return body + "." + signature
-
-
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-    db: Session = Depends(get_db),
-) -> User:
-    unauthorized = HTTPException(
-        status_code=401,
-        detail="Autenticação necessária.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise unauthorized
-    payload = _decode_verified_token(credentials.credentials)
-    if payload.get("typ") != "auth":
-        raise unauthorized
-
-    user = db.scalar(select(User).where(
-        User.company_id == payload.get("company"),
-        User.username == payload.get("sub"),
-        User.active.is_(True),
-    ))
-    if user is None or user.role != payload.get("role"):
-        raise unauthorized
-    if payload.get("permissions_version") != user.permissions_version:
-        raise unauthorized
-
+def _persisted_session(user: User, payload: dict, db: Session) -> AuthSession:
     session = db.scalar(select(AuthSession).where(
         AuthSession.jti == payload.get("jti"),
         AuthSession.company_id == user.company_id,
@@ -137,13 +88,106 @@ def get_current_user(
         AuthSession.expires_at > datetime.now(timezone.utc),
     ))
     if session is None:
-        raise unauthorized
+        raise HTTPException(status_code=401, detail="Sessão inválida ou revogada.")
+    return session
+
+
+def issue_token(user: User, db: Session) -> str:
+    now = datetime.now(timezone.utc)
+    jti = secrets.token_urlsafe(32)
+    expires_at = now + timedelta(seconds=TOKEN_TTL_SECONDS)
+    db.add(AuthSession(jti=jti, company_id=user.company_id, user_id=user.id,
+                       permissions_version=user.permissions_version,
+                       issued_at=now, expires_at=expires_at))
+    db.flush()
+    return _encode_token({
+        "typ": "auth", "sub": user.username, "company": user.company_id,
+        "role": user.role, "permissions_version": user.permissions_version,
+        "jti": jti, "iat": int(now.timestamp()), "exp": int(expires_at.timestamp()),
+    })
+
+
+def issue_context_token(user: User, branch: Branch, pos: PointOfSale, db: Session) -> str:
+    now = datetime.now(timezone.utc)
+    jti = secrets.token_urlsafe(32)
+    expires_at = now + timedelta(seconds=CONTEXT_TTL_SECONDS)
+    db.add(AuthSession(jti=jti, company_id=user.company_id, user_id=user.id,
+                       permissions_version=user.permissions_version,
+                       issued_at=now, expires_at=expires_at))
+    db.flush()
+    return _encode_token({
+        "typ": "operational", "sub": user.username, "company": user.company_id,
+        "role": user.role, "permissions_version": user.permissions_version,
+        "branch_id": branch.id, "pos_id": pos.id,
+        "jti": jti, "iat": int(now.timestamp()), "exp": int(expires_at.timestamp()),
+    })
+
+
+def get_authenticated_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Autenticação necessária.",
+                            headers={"WWW-Authenticate": "Bearer"})
+    payload = _decode_verified_token(credentials.credentials)
+    if payload.get("typ") not in {"auth", "operational"}:
+        raise HTTPException(status_code=401, detail="Tipo de token inválido.")
+    user = db.scalar(select(User).where(
+        User.company_id == payload.get("company"),
+        User.username == payload.get("sub"),
+        User.active.is_(True),
+    ))
+    if user is None or user.role != payload.get("role"):
+        raise HTTPException(status_code=401, detail="Autenticação necessária.")
+    if payload.get("permissions_version") != user.permissions_version:
+        raise HTTPException(status_code=401, detail="Permissões alteradas. Faça login novamente.")
+    _persisted_session(user, payload, db)
+    return user
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    user = get_authenticated_user(credentials, db)
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Contexto operacional obrigatório.")
+    payload = _decode_verified_token(credentials.credentials)
+    if payload.get("typ") != "operational":
+        environment = os.getenv("AUTOGESTAO_ENV", "development").lower()
+        require_context = os.getenv("AUTOGESTAO_REQUIRE_OPERATIONAL_CONTEXT", "false").lower() == "true"
+        if environment not in {"development", "test"} or require_context:
+            raise HTTPException(status_code=409, detail="Selecione uma filial e um PDV antes de operar.")
+        return user
+    branch = db.scalar(select(Branch).where(
+        Branch.id == payload.get("branch_id"),
+        Branch.company_id == user.company_id,
+        Branch.active.is_(True),
+    ))
+    pos = db.scalar(select(PointOfSale).where(
+        PointOfSale.id == payload.get("pos_id"),
+        PointOfSale.company_id == user.company_id,
+        PointOfSale.branch_id == payload.get("branch_id"),
+        PointOfSale.active.is_(True),
+    ))
+    if branch is None or pos is None:
+        raise HTTPException(status_code=401, detail="Filial ou PDV do contexto está inativo ou inválido.")
+    if user.role != "owner":
+        access = db.scalar(select(UserBranchAccess.id).where(
+            UserBranchAccess.company_id == user.company_id,
+            UserBranchAccess.user_id == user.id,
+            UserBranchAccess.branch_id == branch.id,
+            UserBranchAccess.revoked_at.is_(None),
+        ))
+        if access is None:
+            raise HTTPException(status_code=403, detail="Acesso à filial revogado.")
     return user
 
 
 def revoke_session(token: str, db: Session, user: User) -> bool:
     payload = _decode_verified_token(token)
-    if payload.get("typ") != "auth" or payload.get("company") != user.company_id or payload.get("sub") != user.username:
+    if payload.get("company") != user.company_id or payload.get("sub") != user.username:
         raise HTTPException(status_code=401, detail="Sessão inválida.")
     session = db.scalar(select(AuthSession).where(
         AuthSession.jti == payload.get("jti"),
