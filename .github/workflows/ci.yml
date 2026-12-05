@@ -2,7 +2,7 @@ name: Autogestao CI
 
 on:
   push:
-    branches: [develop, feature/frontend-operational-context-20261205, feature/operational-records-scope-20261205], feature/partial-purchase-receipts-20261205
+    branches: [develop, feature/frontend-operational-context-20261205, feature/operational-records-scope-20261205, feature/partial-purchase-receipts-20261205]
   pull_request:
     branches: [develop, feature/authorization-foundation-20261205, feature/company-branch-pos-context-20261205-v2, feature/operational-context-session-20261205]
   workflow_dispatch:
