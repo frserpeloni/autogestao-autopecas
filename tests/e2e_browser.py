@@ -1,4 +1,5 @@
 """Browser-level homologation for the complete product, supplier, stock and purchase flow."""
+import json
 import os
 import subprocess
 import tempfile
@@ -114,9 +115,21 @@ def main():
                 page.locator(".purchase-details li").filter(has_text="E2E-PROD-001").wait_for()
                 purchase_row = page.locator("#purchases-list tr").filter(has_text="E2E-PED-001")
                 purchase_row.get_by_role("button", name="Editar").click()
-                page.locator(".purchase-quantity").fill("6")
-                page.locator(".purchase-unit-cost").fill("19")
-                page.get_by_role("button", name="Salvar alterações").click()
+                quantity_input = page.locator("#purchase-items .purchase-quantity")
+                quantity_input.fill("6")
+                assert quantity_input.input_value() == "6", quantity_input.input_value()
+                page.locator("#purchase-items .purchase-unit-cost").fill("19")
+                with page.expect_response(
+                    lambda response: response.url.endswith("/api/purchases/1")
+                    and response.request.method == "PUT"
+                ) as update_response_info:
+                    page.get_by_role("button", name="Salvar alterações").click()
+                update_response = update_response_info.value
+                update_request = json.loads(update_response.request.post_data)
+                assert update_request["items"][0]["quantity"] == "6", update_request
+                assert update_response.ok, update_response.text()
+                updated_payload = update_response.json()
+                assert str(updated_payload["items"][0]["quantity"]) == "6.000", updated_payload
                 page.get_by_text("Compra E2E-PED-001 atualizada em aberto").wait_for()
                 purchase_row = page.locator("#purchases-list tr").filter(has_text="E2E-PED-001")
                 purchase_row.get_by_role("button", name="Histórico").click()
