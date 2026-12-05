@@ -670,6 +670,10 @@ class ProductApiTests(unittest.TestCase):
         })
         self.assertEqual(refreshed_login.status_code, 200, refreshed_login.text)
         headers = {"Authorization": "Bearer " + refreshed_login.json()["access_token"]}
+        finance_permissions = self.client.get("/api/auth/permissions", headers=headers)
+        self.assertEqual(finance_permissions.status_code, 200, finance_permissions.text)
+        self.assertIn("payable.pay", finance_permissions.json()["permissions"])
+        self.assertIn("payable.cancel", finance_permissions.json()["permissions"])
 
         paid = self.client.post(
             f"/api/finance/payables/{item['id']}/pay",
@@ -1134,6 +1138,15 @@ class ProductApiTests(unittest.TestCase):
         })
         self.assertEqual(login.status_code, 200, login.text)
         headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+
+        permission_response = self.client.get("/api/auth/permissions", headers=headers)
+        self.assertEqual(permission_response.status_code, 200, permission_response.text)
+        operator_permissions = set(permission_response.json()["permissions"])
+        self.assertIn("product.read", operator_permissions)
+        self.assertIn("sale.create", operator_permissions)
+        self.assertNotIn("inventory.adjust", operator_permissions)
+        self.assertNotIn("purchase.receive", operator_permissions)
+        self.assertNotIn("payable.pay", operator_permissions)
 
         self.assertEqual(self.client.get("/api/products", headers=headers).status_code, 200)
         self.assertEqual(self.client.get(f"/api/products/{product_id}", headers=headers).status_code, 200)
