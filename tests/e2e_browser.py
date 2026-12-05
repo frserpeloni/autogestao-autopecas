@@ -1,4 +1,5 @@
 """Browser-level homologation for the complete product, supplier, stock and purchase flow."""
+import json
 import os
 import subprocess
 import tempfile
@@ -112,6 +113,66 @@ def main():
                 summary.filter(has_text="R$ 90,00").wait_for()
                 summary.click()
                 page.locator(".purchase-details li").filter(has_text="E2E-PROD-001").wait_for()
+                purchase_row = page.locator("#purchases-list tr").filter(has_text="E2E-PED-001")
+                purchase_row.get_by_role("button", name="Editar").click()
+                quantity_input = page.locator("#purchase-items .purchase-quantity")
+                page.evaluate("""() => {
+                    const input = document.querySelector("#purchase-items .purchase-quantity");
+                    window.__purchaseFieldEvents = [];
+                    for (const type of ["beforeinput", "input", "change", "focus", "blur"]) {
+                        input.addEventListener(type, event => window.__purchaseFieldEvents.push({
+                            type, value: input.value, active: document.activeElement === input,
+                            time: performance.now()
+                        }), true);
+                    }
+                    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+                    Object.defineProperty(input, "value", {
+                        configurable: true,
+                        get() { return descriptor.get.call(this); },
+                        set(value) {
+                            window.__purchaseFieldEvents.push({
+                                type: "js-value-set", value: String(value),
+                                stack: new Error().stack
+                            });
+                            descriptor.set.call(this, value);
+                        }
+                    });
+                }""")
+                quantity_input.fill("6")
+                print("Diagnóstico após fill da quantidade:", page.evaluate("""() => { const input = document.querySelector("#purchase-items .purchase-quantity"); return {value: input?.value, outerHTML: input?.outerHTML, disabled: input?.disabled, readOnly: input?.readOnly, active: document.activeElement === input, rows: document.querySelectorAll("#purchase-items .purchase-item-row").length, events: window.__purchaseFieldEvents}; }"""))
+                print("Valor lido pelo Playwright após fill:", quantity_input.input_value())
+                assert quantity_input.input_value() == "6", quantity_input.input_value()
+                page.locator("#purchase-items .purchase-unit-cost").fill("19")
+                print("Quantidade após preencher custo:", quantity_input.input_value())
+                print("Eventos do campo quantidade:", page.evaluate("window.__purchaseFieldEvents"))
+                assert quantity_input.input_value() == "6", quantity_input.input_value()
+                page.evaluate("""() => { window.__purchaseSubmitSnapshot = null; document.querySelector("#purchase-form").addEventListener("submit", () => { window.__purchaseSubmitSnapshot = {rows: document.querySelectorAll("#purchase-items .purchase-item-row").length, quantities: Array.from(document.querySelectorAll("#purchase-items .purchase-quantity")).map(input => input.value), costs: Array.from(document.querySelectorAll("#purchase-items .purchase-unit-cost")).map(input => input.value)}; }, true); }""")
+                with page.expect_response(
+                    lambda response: response.url.endswith("/api/purchases/1")
+                    and response.request.method == "PUT"
+                ) as update_response_info:
+                    page.get_by_role("button", name="Salvar alterações").click()
+                update_response = update_response_info.value
+                update_request = json.loads(update_response.request.post_data)
+                print("Diagnóstico capturado no submit:", page.evaluate("window.__purchaseSubmitSnapshot"))
+                print("Payload recebido pelo navegador:", update_request)
+                assert update_request["items"][0]["quantity"] == "6", update_request
+                assert update_response.ok, update_response.text()
+                updated_payload = update_response.json()
+                assert str(updated_payload["items"][0]["quantity"]) == "6.000", updated_payload
+                page.get_by_text("Compra E2E-PED-001 atualizada em aberto").wait_for()
+                purchase_row = page.locator("#purchases-list tr").filter(has_text="E2E-PED-001")
+                purchase_row.get_by_role("button", name="Histórico").click()
+                page.locator("#purchase-audit").get_by_text("Compra alterada").wait_for()
+                audit_details = page.locator("#purchase-audit details")
+                audit_details.locator("summary").click()
+                audit_text = page.locator("#purchase-audit").inner_text()
+                assert '"quantity": "6.000"' in audit_text, audit_text
+                assert '"unit_cost": "19.0000"' in audit_text, audit_text
+                updated_summary = purchase_row.locator(".purchase-details summary")
+                updated_summary.filter(has_text="R$ 114,00").wait_for()
+                print("Linha da compra após edição:", purchase_row.inner_text())
+                print("Histórico da compra após edição:", audit_text)
                 page.get_by_role("button", name="Confirmar recebimento").click()
                 page.get_by_text("Compra E2E-PED-001 recebida. Estoque atualizado.").wait_for()
                 page.get_by_role("cell", name="Recebida").wait_for()
@@ -119,7 +180,7 @@ def main():
                 page.reload(wait_until="networkidle")
                 page.locator("#app-panel").wait_for(state="visible")
                 page.get_by_role("button", name="Estoque").click()
-                page.get_by_text("Saldo: 12.000 UN").wait_for()
+                page.get_by_text("Saldo: 13.000 UN").wait_for()
                 page.get_by_role("button", name="Compras").click()
                 page.get_by_role("cell", name="E2E-PED-001").wait_for()
                 page.get_by_role("cell", name="Recebida").wait_for()
@@ -142,7 +203,7 @@ def main():
                 page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
                 page.get_by_role("button", name="Estoque").click()
-                page.get_by_text("Saldo: 11.000 UN").wait_for()
+                page.get_by_text("Saldo: 12.000 UN").wait_for()
                 browser.close()
         finally:
             server.terminate()
