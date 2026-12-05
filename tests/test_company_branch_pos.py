@@ -13,6 +13,11 @@ from backend.app.security import hash_password
 class CompanyBranchPosModelTests(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+        @event.listens_for(self.engine, "connect")
+        def enable_foreign_keys(connection, _record):
+            cursor = connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
         Base.metadata.create_all(self.engine)
         self.db = Session(self.engine)
         self.db.add_all([
