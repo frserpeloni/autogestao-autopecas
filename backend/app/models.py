@@ -288,7 +288,9 @@ class UserBranchAccess(Base):
         ForeignKeyConstraint(["company_id", "branch_id"], ["branches.company_id", "branches.id"], name="fk_user_branch_access_branch"),
         ForeignKeyConstraint(["company_id", "granted_by_user_id"], ["users.company_id", "users.id"], name="fk_user_branch_access_granted_by"),
         ForeignKeyConstraint(["company_id", "revoked_by_user_id"], ["users.company_id", "users.id"], name="fk_user_branch_access_revoked_by"),
-        Index("uq_user_branch_access_active", "company_id", "user_id", "branch_id", unique=True,\n              sqlite_where=text("revoked_at IS NULL"), postgresql_where=text("revoked_at IS NULL")),\n        Index("ix_user_branch_access_company_user", "company_id", "user_id"),
+        Index("uq_user_branch_access_active", "company_id", "user_id", "branch_id", unique=True,
+              sqlite_where=text("revoked_at IS NULL"), postgresql_where=text("revoked_at IS NULL")),
+        Index("ix_user_branch_access_company_user", "company_id", "user_id"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
