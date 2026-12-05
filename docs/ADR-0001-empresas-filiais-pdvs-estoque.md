@@ -1,6 +1,6 @@
 # ADR-0001: Modelo operacional de empresas, filiais, PDVs e estoque
 
-- Status: Proposto
+- Status: Aprovado pelo responsável do produto em 2026-12-05
 - Data: 2026-12-05
 - Escopo: decisão arquitetural, sem alteração de banco ou código funcional
 
@@ -204,17 +204,57 @@ Esta seção complementa a proposta após comparação com os modelos e endpoint
 - Usuário sem permissão explícita para uma filial deve receber acesso negado, inclusive em consultas por ID.
 - A regra de acesso deve ser aplicada em exportações, relatórios, auditoria, compras, financeiro, estoque e caixa, não somente nas telas principais.
 
-## Decisões de negócio ainda pendentes
+## Decisões de negócio aprovadas
 
-Os itens abaixo exigem definição antes de transformar esta proposta em especificação de implementação:
+As definições abaixo foram aprovadas pelo responsável do produto em 2026-12-05 e passam a orientar a especificação técnica.
 
-1. Compras: permitir recebimento parcial e recebimentos em filiais diferentes?
-2. Financeiro: contas a pagar serão atribuídas à empresa, a uma filial ou poderão ser rateadas?
-3. Caixa: proprietário/supervisor poderá fechar caixa aberto por outro funcionário? Quem pode autorizar diferenças e ajustes após fechamento?
-4. Contingência manual: qual documento físico será usado como referência e quais campos serão obrigatórios no lançamento posterior?
-5. Dados históricos: aprovar uma classificação técnica "legado/não identificado" quando não houver prova da filial de origem?
+### 1. Compras e recebimentos parciais
 
-Enquanto essas decisões estiverem pendentes, os pontos correspondentes devem permanecer configuráveis ou fora da implementação. Não presumir respostas.
+- Uma compra poderá ter vários recebimentos parciais.
+- Os recebimentos poderão ocorrer em filiais diferentes da mesma empresa.
+- Cada recebimento será um registro próprio, com filial receptora, responsável, data/hora, itens e quantidades efetivamente recebidas.
+- O sistema não permitirá receber quantidade acumulada superior à quantidade comprada sem um fluxo explícito de autorização e ajuste da compra.
+- O status da compra deverá distinguir aberta, parcialmente recebida, recebida e cancelada.
+- O estoque consolidado será atualizado uma única vez por quantidade efetivamente recebida.
+- A compra continuará pertencendo à empresa. A filial solicitante, quando houver, será informação distinta da filial que recebeu.
+
+### 2. Contas a pagar e rateio
+
+- O título financeiro pertence à empresa.
+- O padrão será despesa corporativa, sem atribuição obrigatória a uma filial.
+- O sistema aceitará atribuição integral a uma filial ou rateio entre várias filiais.
+- O rateio poderá ser por valor ou percentual, com soma obrigatória igual a 100% ou ao valor total do título, conforme o método escolhido.
+- O sistema preservará o valor original do título e os lançamentos de rateio, com histórico de alterações e responsável.
+- Não inferir automaticamente que a filial que recebeu a mercadoria é a responsável financeira pela despesa.
+
+### 3. Caixa e fechamento por outro funcionário
+
+- Proprietário ou administrador autorizado poderá fechar caixa aberto por outro funcionário.
+- O fechamento por terceiro exigirá justificativa obrigatória e registrará operador de abertura, operador responsável pelo fechamento, usuário que executou a ação, data/hora e valores conferidos.
+- Diferenças entre valor esperado e valor contado exigirão justificativa.
+- Ajustes posteriores ao fechamento não alterarão os movimentos originais. Serão lançamentos compensatórios auditáveis, autorizados por proprietário ou administrador.
+- O sistema manterá fechamento individual por PDV. Relatórios poderão consolidar por filial e empresa.
+- A implementação deverá prever permissão específica para fechamento por terceiro e ajustes, sem concedê-la automaticamente a operadores comuns.
+
+### 4. Contingência manual em caso de queda de conexão
+
+- A loja usará formulário físico pré-numerado, em sequência controlada por filial.
+- Cada venda manual deverá registrar número único do formulário, data/hora da operação, filial, PDV, funcionário, itens, quantidades, preços, descontos, total, forma de pagamento e referência do comprovante da maquininha quando houver.
+- O lançamento posterior registrará também data/hora de inclusão no sistema e usuário responsável pela digitação.
+- O número do formulário será chave de prevenção de duplicidade dentro da empresa.
+- Correções posteriores manterão o lançamento original e gerarão trilha de auditoria.
+- A operação manual não será apresentada como venda online registrada no horário da queda.
+- A reconciliação de caixa, estoque e pagamentos deverá usar os dados do formulário e os comprovantes disponíveis.
+
+### 5. Registros históricos sem filial comprovada
+
+- Registros históricos cuja filial de origem não possa ser comprovada serão classificados como `LEGACY_UNASSIGNED`.
+- Essa classificação será um estado técnico de origem desconhecida, não uma filial física nem uma filial padrão.
+- Não preencher `branch_id` com a filial principal por conveniência.
+- Novas operações que exigem contexto operacional deverão receber filial e, quando aplicável, PDV válidos.
+- Relatórios deverão permitir identificar e filtrar registros legados não classificados.
+- Qualquer reclassificação posterior exigirá evidência, usuário responsável, data/hora e trilha de auditoria.
+
 
 ## Cobertura mínima da revisão técnica antes da implementação
 
@@ -229,4 +269,4 @@ A revisão de impacto deve incluir, no mínimo:
 - Relatórios, exportações, consultas por identificador e endpoints de histórico.
 - Migrações Alembic, índices únicos, chaves estrangeiras e testes de concorrência.
 
-A implementação só começa depois da aprovação do modelo e das decisões pendentes. Esta revisão não altera código, banco, infraestrutura ou produção.
+A implementação funcional do modelo está autorizada por esta aprovação de produto, respeitando a sequência técnica e os controles deste ADR. A aprovação não autoriza merge dos PRs existentes, migração em produção, contratação de serviços ou publicação. Essas ações continuam sujeitas a autorização específica. Esta atualização documental não altera código, banco, infraestrutura ou produção.
