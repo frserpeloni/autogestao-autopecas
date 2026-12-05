@@ -124,6 +124,7 @@ class PurchaseReceiptItemRead(BaseModel):
 
 class PurchaseReceiptRead(BaseModel):
     id: int
+    idempotency_key: str
     branch_id: int | None
     branch_name: str | None
     pos_id: int | None
