@@ -508,12 +508,17 @@ class ProductApiTests(unittest.TestCase):
         from backend.app.database import SessionLocal
         from backend.app.models import User
         from backend.app.security import hash_password
+        from backend.app.authorization import grant_permission
 
         with SessionLocal() as db:
-            db.add(User(company_id="empresa-relatorio", username="admin",
-                        password_hash=hash_password("senha-relatorio"), role="admin",
-                        discount_limit_pct=20))
-            db.commit()
+            admin = User(company_id="empresa-relatorio", username="admin",
+                         password_hash=hash_password("senha-relatorio"), role="admin",
+                         discount_limit_pct=20)
+            owner = User(company_id="empresa-relatorio", username="owner-relatorio",
+                         password_hash=hash_password("owner-relatorio-pass"), role="owner")
+            db.add_all([admin, owner])
+            db.flush()
+            grant_permission(db, owner, admin, "inventory.adjust", "Ajuste autorizado para teste do relatório")
         login = self.client.post("/api/auth/login", json={
             "company_id":"empresa-relatorio","username":"admin","password":"senha-relatorio"
         })
