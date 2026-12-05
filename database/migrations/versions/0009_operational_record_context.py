@@ -10,11 +10,12 @@ depends_on = None
 
 
 def upgrade():
-    with op.batch_alter_table("point_of_sales") as batch:
-        batch.create_unique_constraint(
-            "uq_point_of_sales_company_branch_id",
-            ["company_id", "branch_id", "id"],
-        )
+    op.create_index(
+        "uq_point_of_sales_company_branch_id",
+        "point_of_sales",
+        ["company_id", "branch_id", "id"],
+        unique=True,
+    )
 
     op.drop_index("uq_cash_registers_one_open_per_company", table_name="cash_registers")
 
@@ -122,8 +123,7 @@ def downgrade():
         batch.drop_constraint("fk_cash_registers_operational_pos", type_="foreignkey")
         batch.drop_column("pos_id")
         batch.drop_column("branch_id")
-    with op.batch_alter_table("point_of_sales") as batch:
-        batch.drop_constraint("uq_point_of_sales_company_branch_id", type_="unique")
+    op.drop_index("uq_point_of_sales_company_branch_id", table_name="point_of_sales")
     op.create_index(
         "uq_cash_registers_one_open_per_company",
         "cash_registers",
