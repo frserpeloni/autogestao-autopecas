@@ -8,8 +8,8 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
-from backend.app.models import CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, Sale, SaleItem, SalePayment, Supplier, User, UserBranchAccess, VehicleApplication
-from backend.app.schemas import CashMovementCreate, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.models import Branch, CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, PurchaseReceipt, PurchaseReceiptItem, Sale, SaleItem, SalePayment, Supplier, User, UserBranchAccess, VehicleApplication
+from backend.app.schemas import CashMovementCreate, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseReceiveCreate, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import bearer, get_authenticated_user, get_current_user, issue_token, revoke_session, verify_password
 from backend.app.finance import router as finance_router
 from backend.app.organization import router as organization_router
@@ -211,6 +211,75 @@ def _purchase_payload(purchase: Purchase, db: Session):
         PurchaseItem.company_id == purchase.company_id,
         PurchaseItem.purchase_id == purchase.id
     ).order_by(PurchaseItem.id)))
+    receipt_items = list(db.scalars(select(PurchaseReceiptItem).where(
+        PurchaseReceiptItem.company_id == purchase.company_id,
+        PurchaseReceiptItem.purchase_id == purchase.id
+    ).order_by(PurchaseReceiptItem.id)))
+    received_by_item = {}
+    for receipt_item in receipt_items:
+        received_by_item[receipt_item.purchase_item_id] = (
+            received_by_item.get(receipt_item.purchase_item_id, Decimal("0.000"))
+            + Decimal(receipt_item.quantity)
+        )
+    item_by_id = {item.id: item for item in items}
+    product_ids = {item.product_id for item in items}
+    products = list(db.scalars(select(Product).where(
+        Product.company_id == purchase.company_id,
+        Product.id.in_(product_ids),
+    ))) if product_ids else []
+    product_by_id = {product.id: product for product in products}
+    item_payload = []
+    for item in items:
+        received = received_by_item.get(item.id, Decimal("0.000"))
+        remaining = max(Decimal(item.quantity) - received, Decimal("0.000"))
+        item_payload.append({
+            "id": item.id,
+            "product_id": item.product_id,
+            "quantity": str(item.quantity),
+            "unit_cost": str(item.unit_cost),
+            "received_quantity": str(received),
+            "remaining_quantity": str(remaining),
+        })
+
+    receipts = list(db.scalars(select(PurchaseReceipt).where(
+        PurchaseReceipt.company_id == purchase.company_id,
+        PurchaseReceipt.purchase_id == purchase.id,
+    ).order_by(PurchaseReceipt.received_at, PurchaseReceipt.id)))
+    branch_ids = {receipt.branch_id for receipt in receipts if receipt.branch_id is not None}
+    branches = list(db.scalars(select(Branch).where(
+        Branch.company_id == purchase.company_id,
+        Branch.id.in_(branch_ids),
+    ))) if branch_ids else []
+    branch_by_id = {branch.id: branch for branch in branches}
+    receipt_payload = []
+    for receipt in receipts:
+        receipt_lines = []
+        for line in receipt_items:
+            if line.receipt_id != receipt.id:
+                continue
+            purchase_item = item_by_id.get(line.purchase_item_id)
+            if purchase_item is None:
+                continue
+            product = product_by_id.get(purchase_item.product_id)
+            receipt_lines.append({
+                "purchase_item_id": purchase_item.id,
+                "product_id": purchase_item.product_id,
+                "sku": product.sku if product else "",
+                "description": product.description if product else "",
+                "quantity": str(line.quantity),
+                "unit_cost": str(line.unit_cost),
+            })
+        branch = branch_by_id.get(receipt.branch_id)
+        receipt_payload.append({
+            "id": receipt.id,
+            "branch_id": receipt.branch_id,
+            "branch_name": branch.name if branch else None,
+            "pos_id": receipt.pos_id,
+            "received_by": receipt.received_by,
+            "received_at": receipt.received_at,
+            "notes": receipt.notes,
+            "items": receipt_lines,
+        })
     return {
         "id": purchase.id,
         "supplier_id": purchase.supplier_id,
@@ -221,7 +290,8 @@ def _purchase_payload(purchase: Purchase, db: Session):
         "received_by": purchase.received_by,
         "created_at": purchase.created_at,
         "received_at": purchase.received_at,
-        "items": items,
+        "items": item_payload,
+        "receipts": receipt_payload,
     }
 
 @app.post("/api/purchases", response_model=PurchaseRead, status_code=201)
@@ -287,7 +357,12 @@ def get_purchase(purchase_id: int, user: User = Depends(get_current_user), db: S
     return _purchase_payload(purchase, db)
 
 @app.post("/api/purchases/{purchase_id}/receive", response_model=PurchaseRead)
-def receive_purchase(purchase_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def receive_purchase(
+    purchase_id: int,
+    payload: PurchaseReceiveCreate | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     purchase = db.scalar(select(Purchase).where(
         Purchase.id == purchase_id,
         Purchase.company_id == user.company_id
@@ -295,22 +370,19 @@ def receive_purchase(purchase_id: int, user: User = Depends(get_current_user), d
     if purchase is None:
         raise HTTPException(status_code=404, detail="Compra não encontrada.")
 
-    # A atualização condicional é o bloqueio de idempotência.
-    # Funciona também em SQLite, onde SELECT FOR UPDATE não bloqueia linhas.
-    from sqlalchemy import update
     claim = db.execute(
         update(Purchase)
         .where(
             Purchase.id == purchase_id,
             Purchase.company_id == user.company_id,
-            Purchase.status == "OPEN",
+            Purchase.status.in_(["OPEN", "PARTIALLY_RECEIVED"]),
         )
         .values(status="RECEIVING")
         .execution_options(synchronize_session=False)
     )
     if claim.rowcount != 1:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Esta compra já foi recebida ou está em processamento.")
+        raise HTTPException(status_code=409, detail="Compra já concluída ou outro recebimento está em processamento.")
 
     try:
         items = list(db.scalars(select(PurchaseItem).where(
@@ -318,27 +390,111 @@ def receive_purchase(purchase_id: int, user: User = Depends(get_current_user), d
             PurchaseItem.purchase_id == purchase.id
         ).order_by(PurchaseItem.id)))
         if not items:
-            db.rollback()
             raise HTTPException(status_code=409, detail="Compra sem itens para receber.")
 
-        for item in items:
+        existing_receipt_items = list(db.scalars(select(PurchaseReceiptItem).where(
+            PurchaseReceiptItem.company_id == user.company_id,
+            PurchaseReceiptItem.purchase_id == purchase.id,
+        )))
+        received_by_item = {}
+        for receipt_item in existing_receipt_items:
+            received_by_item[receipt_item.purchase_item_id] = (
+                received_by_item.get(receipt_item.purchase_item_id, Decimal("0.000"))
+                + Decimal(receipt_item.quantity)
+            )
+
+        item_by_id = {item.id: item for item in items}
+        selected = []
+        if payload is None or payload.items is None:
+            for item in items:
+                remaining = Decimal(item.quantity) - received_by_item.get(item.id, Decimal("0.000"))
+                if remaining > 0:
+                    selected.append((item, remaining))
+        else:
+            requested_ids = [line.purchase_item_id for line in payload.items]
+            if len(requested_ids) != len(set(requested_ids)):
+                raise HTTPException(status_code=422, detail="Cada item da compra deve aparecer uma única vez no recebimento.")
+            for line in payload.items:
+                item = item_by_id.get(line.purchase_item_id)
+                if item is None:
+                    raise HTTPException(status_code=404, detail="Item não pertence a esta compra.")
+                already_received = received_by_item.get(item.id, Decimal("0.000"))
+                remaining = Decimal(item.quantity) - already_received
+                if line.quantity > remaining:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Quantidade acima do saldo pendente do item {item.id}. Saldo: {remaining}.",
+                    )
+                selected.append((item, line.quantity))
+
+        if not selected:
+            raise HTTPException(status_code=409, detail="Não há quantidades pendentes para receber.")
+
+        branch_id = getattr(user, "operational_branch_id", None)
+        pos_id = getattr(user, "operational_pos_id", None)
+        now = datetime.now(timezone.utc)
+        receipt = PurchaseReceipt(
+            company_id=user.company_id,
+            purchase_id=purchase.id,
+            branch_id=branch_id,
+            pos_id=pos_id,
+            received_by=user.username,
+            received_at=now,
+            notes=payload.notes if payload else None,
+        )
+        db.add(receipt)
+        db.flush()
+
+        for item, quantity in selected:
+            db.add(PurchaseReceiptItem(
+                company_id=user.company_id,
+                receipt_id=receipt.id,
+                purchase_id=purchase.id,
+                purchase_item_id=item.id,
+                quantity=quantity,
+                unit_cost=item.unit_cost,
+            ))
             db.add(InventoryMovement(
                 company_id=user.company_id,
-                branch_id=getattr(user, "operational_branch_id", None),
-                pos_id=getattr(user, "operational_pos_id", None),
+                branch_id=branch_id,
+                pos_id=pos_id,
                 product_id=item.product_id,
                 direction="IN",
-                quantity=item.quantity,
+                quantity=quantity,
                 unit_cost=item.unit_cost,
-                reference=f"COMPRA:{purchase.number}",
-                notes=f"Recebimento do fornecedor {purchase.supplier_id}",
+                reference=f"COMPRA:{purchase.number}:REC:{receipt.id}",
+                notes=f"Recebimento {receipt.id} da compra {purchase.number}",
                 created_by=user.username,
             ))
 
-        from datetime import datetime, timezone
-        purchase.status = "RECEIVED"
-        purchase.received_by = user.username
-        purchase.received_at = datetime.now(timezone.utc)
+        received_total = sum(received_by_item.values(), Decimal("0.000"))
+        received_total += sum((quantity for _, quantity in selected), Decimal("0.000"))
+        ordered_total = sum((Decimal(item.quantity) for item in items), Decimal("0.000"))
+        purchase.status = "RECEIVED" if received_total >= ordered_total else "PARTIALLY_RECEIVED"
+        if purchase.status == "RECEIVED":
+            purchase.received_by = user.username
+            purchase.received_at = now
+        else:
+            purchase.received_by = None
+            purchase.received_at = None
+
+        db.add(PurchaseAudit(
+            company_id=user.company_id,
+            purchase_id=purchase.id,
+            action="RECEIPT_COMPLETED" if purchase.status == "RECEIVED" else "RECEIPT_PARTIAL",
+            actor=user.username,
+            before_data={"status": "OPEN" if not existing_receipt_items else "PARTIALLY_RECEIVED"},
+            after_data={
+                "status": purchase.status,
+                "receipt_id": receipt.id,
+                "branch_id": branch_id,
+                "pos_id": pos_id,
+                "items": [
+                    {"purchase_item_id": item.id, "quantity": str(quantity)}
+                    for item, quantity in selected
+                ],
+            },
+        ))
         db.commit()
     except Exception:
         db.rollback()
