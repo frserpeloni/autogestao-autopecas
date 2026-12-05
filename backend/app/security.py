@@ -7,7 +7,7 @@ import secrets
 import time
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -126,23 +126,37 @@ def issue_context_token(user: User, branch: Branch, pos: PointOfSale, db: Sessio
 def get_authenticated_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
+    request: Request = None,
 ) -> User:
+    trace_context = request is not None and request.url.path == "/api/auth/context"
+    if trace_context:
+        print("[AUTH-CONTEXT] dependency:start", flush=True)
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Autenticação necessária.",
                             headers={"WWW-Authenticate": "Bearer"})
     payload = _decode_verified_token(credentials.credentials)
+    if trace_context:
+        print("[AUTH-CONTEXT] token:verified", flush=True)
     if payload.get("typ") not in {"auth", "operational"}:
         raise HTTPException(status_code=401, detail="Tipo de token inválido.")
+    if trace_context:
+        print("[AUTH-CONTEXT] user-query:start", flush=True)
     user = db.scalar(select(User).where(
         User.company_id == payload.get("company"),
         User.username == payload.get("sub"),
         User.active.is_(True),
     ))
+    if trace_context:
+        print("[AUTH-CONTEXT] user-query:complete", flush=True)
     if user is None or user.role != payload.get("role"):
         raise HTTPException(status_code=401, detail="Autenticação necessária.")
     if payload.get("permissions_version") != user.permissions_version:
         raise HTTPException(status_code=401, detail="Permissões alteradas. Faça login novamente.")
+    if trace_context:
+        print("[AUTH-CONTEXT] session-query:start", flush=True)
     _persisted_session(user, payload, db)
+    if trace_context:
+        print("[AUTH-CONTEXT] session-query:complete", flush=True)
     return user
 
 
