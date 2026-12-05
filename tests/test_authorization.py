@@ -14,6 +14,7 @@ from backend.app.authorization import (
     grant_permission,
     has_permission,
     revoke_permission,
+    require_permission,
 )
 from backend.app.database import Base
 from backend.app.models import AuthSession, AuthorizationAudit, PermissionGrant, User
@@ -33,11 +34,15 @@ class AuthorizationFoundationTests(unittest.TestCase):
             company_id="company-a", username="operator",
             password_hash=hash_password("operator-pass"), role="operator",
         )
+        self.admin = User(
+            company_id="company-a", username="admin",
+            password_hash=hash_password("admin-pass"), role="admin",
+        )
         self.foreign_operator = User(
             company_id="company-b", username="operator",
             password_hash=hash_password("foreign-pass"), role="operator",
         )
-        self.db.add_all([self.owner, self.operator, self.foreign_operator])
+        self.db.add_all([self.owner, self.admin, self.operator, self.foreign_operator])
         self.db.commit()
         self.db.refresh(self.owner)
         self.db.refresh(self.operator)
@@ -67,6 +72,25 @@ class AuthorizationFoundationTests(unittest.TestCase):
         self.assertTrue(has_permission(self.operator, self.db, "sale.create"))
         self.assertFalse(has_permission(self.operator, self.db, "payable.pay"))
         self.assertFalse(has_permission(self.operator, self.db, "permission.not.registered"))
+
+    def test_admin_base_permissions_follow_approved_matrix(self):
+        self.assertTrue(has_permission(self.admin, self.db, "purchase.receive"))
+        self.assertTrue(has_permission(self.admin, self.db, "cash.close.others"))
+        self.assertTrue(has_permission(self.admin, self.db, "payable.read"))
+        self.assertFalse(has_permission(self.admin, self.db, "payable.pay"))
+        self.assertFalse(has_permission(self.operator, self.db, "purchase.receive"))
+
+    def test_denied_permission_check_is_audited(self):
+        with self.assertRaises(HTTPException) as denied:
+            require_permission(self.operator, self.db, "payable.pay", target_type="payable", target_id="42")
+        self.assertEqual(denied.exception.status_code, 403)
+        event = self.db.query(AuthorizationAudit).filter_by(
+            actor_user_id=self.operator.id,
+            action="permission.check",
+            target_id="42",
+        ).one()
+        self.assertEqual(event.result, "DENY")
+        self.assertEqual(event.metadata_json["permission_code"], "payable.pay")
 
     def test_owner_grants_permission_and_increments_version(self):
         initial_version = self.operator.permissions_version
