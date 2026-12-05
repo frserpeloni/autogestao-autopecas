@@ -123,6 +123,7 @@ class PurchaseReceipt(Base):
     __tablename__ = "purchase_receipts"
     __table_args__ = (
         UniqueConstraint("company_id", "id", "purchase_id", name="uq_purchase_receipts_company_id_purchase"),
+        UniqueConstraint("company_id", "idempotency_key", name="uq_purchase_receipts_company_idempotency"),
         ForeignKeyConstraint(["company_id", "purchase_id"], ["purchases.company_id", "purchases.id"], name="fk_purchase_receipts_purchase"),
         ForeignKeyConstraint(["company_id", "branch_id", "pos_id"], ["point_of_sales.company_id", "point_of_sales.branch_id", "point_of_sales.id"], name="fk_purchase_receipts_operational_pos"),
         CheckConstraint("(branch_id IS NULL AND pos_id IS NULL) OR (branch_id IS NOT NULL AND pos_id IS NOT NULL)", name="ck_purchase_receipts_operational_scope"),
@@ -132,6 +133,7 @@ class PurchaseReceipt(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     purchase_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(80), nullable=False)
     branch_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     pos_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     received_by: Mapped[str] = mapped_column(String(80), nullable=False)
