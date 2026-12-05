@@ -1199,6 +1199,7 @@ class ProductApiTests(unittest.TestCase):
             db.add_all([owner, target])
             db.commit()
             target_id = target.id
+            owner_id = owner.id
 
         owner_login = self.client.post("/api/auth/login", json={
             "company_id": "empresa-a", "username": "owner-permission-ui",
@@ -1272,9 +1273,10 @@ class ProductApiTests(unittest.TestCase):
         from backend.app.models import AuthorizationAudit
         with SessionLocal() as db:
             actions = list(db.scalars(select(AuthorizationAudit.action).where(
-                AuthorizationAudit.actor_user_id == owner_login.json().get("user_id", -1)
+                AuthorizationAudit.actor_user_id == owner_id
             )))
-        self.assertTrue(actions or final_permissions.status_code == 200)
+        self.assertIn("permission.grant", actions)
+        self.assertIn("permission.revoke", actions)
 
 if __name__ == "__main__":
     unittest.main()
