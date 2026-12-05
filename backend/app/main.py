@@ -383,6 +383,7 @@ def receive_purchase(
     if claim.rowcount != 1:
         db.rollback()
         raise HTTPException(status_code=409, detail="Compra já concluída ou outro recebimento está em processamento.")
+    purchase.status = "RECEIVING"
 
     try:
         items = list(db.scalars(select(PurchaseItem).where(
