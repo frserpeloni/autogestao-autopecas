@@ -1,66 +1,36 @@
-# Primeira versão de homologação
+# Homologação técnica no Windows
 
-## Escopo desta entrega
+## Situação deste documento
 
-A interface web inicial permite autenticar, cadastrar e listar produtos, cadastrar e listar fornecedores, registrar entrada e saída de estoque, consultar saldo e registrar compras com vários itens, consultar compras em aberto e confirmar o recebimento separadamente. O estoque só é atualizado após a confirmação do recebimento.
+Este documento descrevia uma implantação local em servidor Windows. Essa arquitetura foi substituída pela decisão aprovada de hospedagem exclusivamente em nuvem.
 
-Esta versão não contém PDV, emissão fiscal, contas a pagar/receber, fechamento de caixa, controle completo de permissões ou rotina de backup validada. Não usar em vendas reais nem como banco oficial da loja.
+**Os procedimentos de servidor local abaixo não são instruções de implantação da Tiger Auto Peças e não devem ser usados como ambiente operacional da loja.**
 
-## Gerar pacote ZIP de homologação
+Os scripts Windows permanecem no repositório para tarefas de desenvolvimento e validação técnica. O CI executa testes em ambiente temporário no Windows. Isso não significa que o produto será hospedado localmente.
 
-Na pasta do projeto, execute:
+## Escopo funcional já coberto pela base técnica
 
-```powershell
-.\scripts\package_windows.ps1
-```
+A interface e a API possuem fluxos iniciais para autenticação, cadastro de produtos e fornecedores, movimentações de estoque, compras com vários itens, edição e auditoria de compras, confirmação de recebimento, frente de caixa, pagamentos e registro de vendas.
 
-O arquivo será gerado em `dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip`. O pacote exclui `.git`, ambientes virtuais, banco local e pastas de cache. A preparação do ambiente e a instalação das dependências continuam sendo feitas no computador de homologação.
+A existência desses fluxos não representa homologação operacional completa. Permanecem pendentes, entre outros itens, emissão fiscal, fechamento completo de caixa, permissões abrangentes, armazenamento de arquivos em nuvem, backups e restauração testados, isolamento multiempresa e validação em infraestrutura cloud.
 
-## Requisitos
+## Validação automatizada
 
-- Windows 10 ou 11.
-- Python 3.11 ou superior.
-- Acesso à internet durante a preparação para baixar dependências.
-- Para outros computadores, rede local entre os equipamentos.
+A suíte automatizada roda no GitHub Actions em Windows com Python 3.11, 3.12 e 3.13. O CI também verifica a interface e os fluxos E2E em navegador.
 
-## Preparar
+Os resultados do CI comprovam somente os cenários automatizados executados. Não comprovam disponibilidade em nuvem, segurança de produção, desempenho sob carga ou compatibilidade com os equipamentos físicos da loja.
 
-Abra PowerShell na pasta do projeto e execute:
+## Regras para a próxima homologação
 
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\setup_windows.ps1
-```
+1. Preparar ambiente de testes isolado em nuvem, sem dados reais.
+2. Validar autenticação, isolamento entre empresas e filiais.
+3. Validar PDVs em computadores e dispositivos móveis.
+4. Testar queda e retorno de conexão, mantendo a contingência manual aprovada.
+5. Validar impressoras, leitores e maquininhas utilizadas pela loja.
+6. Testar backups, restauração, monitoramento e recuperação.
+7. Concluir os requisitos fiscais após confirmação do regime tributário.
+8. Obter autorização específica antes de contratar serviços ou publicar em produção.
 
-## Criar o primeiro administrador
+## Segurança
 
-Execute no mesmo PowerShell, preenchendo os dados solicitados. A senha precisa ter ao menos 12 caracteres.
-
-```powershell
-$env:AUTOGESTAO_DATABASE_URL = "sqlite:///./data/autogestao_dev.sqlite3"
-$env:AUTOGESTAO_BOOTSTRAP_COMPANY = "tiger"
-$env:AUTOGESTAO_BOOTSTRAP_USERNAME = "admin"
-$env:AUTOGESTAO_BOOTSTRAP_PASSWORD = Read-Host "Defina uma senha forte"
-.\.venv\Scripts\python.exe .\scripts\bootstrap_admin.py
-Remove-Item Env:AUTOGESTAO_BOOTSTRAP_PASSWORD
-```
-
-Guarde a senha em local seguro. O script não mostra nem recupera a senha.
-
-## Iniciar
-
-```powershell
-.\scripts\start_windows.ps1
-```
-
-No computador servidor, abra http://localhost:8765. Em outro computador da rede, abra http://IP-DO-SERVIDOR:8765, substituindo pelo IPv4 local do computador servidor. O Firewall do Windows poderá solicitar autorização para a rede privada.
-
-## Dados e segurança
-
-O banco de homologação fica em `data/autogestao_dev.sqlite3`. Faça cópia desse arquivo antes de qualquer teste de atualização. Não coloque dados reais de clientes ou credenciais de produção nesta versão.
-
-O segredo de autenticação é gerado a cada inicialização do script. Ao reiniciar o servidor, será necessário entrar novamente. O token de sessão dura uma hora.
-
-## Validação
-
-A suíte automatizada roda no GitHub Actions em Windows com Python 3.11, 3.12 e 3.13. O CI também verifica a sintaxe JavaScript da interface. Isso não substitui a instalação e o teste físico no computador da loja. A interface está em fase inicial de homologação.
+Não usar banco de homologação, credenciais de teste ou dados fictícios como base oficial da loja. Não inserir dados reais de clientes nos testes. Não publicar em produção sem autorização.
