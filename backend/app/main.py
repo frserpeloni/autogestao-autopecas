@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
 from backend.app.models import CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, Sale, SaleItem, SalePayment, Supplier, User, VehicleApplication
 from backend.app.schemas import CashMovementCreate, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
-from backend.app.security import get_current_user, issue_token, verify_password
+from backend.app.security import bearer, get_current_user, issue_token, revoke_session, verify_password
 from backend.app.finance import router as finance_router
 
 app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.3.0")
@@ -30,8 +30,22 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.company_id == payload.company_id, User.username == payload.username, User.active.is_(True)))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Usuário ou senha inválidos.")
-    return TokenRead(access_token=issue_token(user), expires_in=3600)
+    access_token = issue_token(user, db)
+    db.commit()
+    return TokenRead(access_token=access_token, expires_in=3600)
 
+
+
+@app.post("/api/auth/logout")
+def logout(
+    credentials=Depends(bearer),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Autenticação necessária.")
+    revoke_session(credentials.credentials, db, user)
+    return {"status": "revoked"}
 
 
 @app.get("/api/users/discount-limits")
