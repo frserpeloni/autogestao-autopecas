@@ -23,6 +23,13 @@
   let availableContexts = [];
   let renewing = false;
 
+  function applyRoleVisibility(role) {
+    const restrictedTabs = role === "operator" ? ["purchases", "discounts", "payables"] : [];
+    document.querySelectorAll("nav button[data-tab]").forEach(button => {
+      button.classList.toggle("hidden", restrictedTabs.includes(button.dataset.tab));
+    });
+  }
+
   function showContextPanel(show) {
     contextPanel.classList.toggle("hidden", !show);
     document.querySelector("#login-panel").classList.add("hidden");
@@ -70,6 +77,7 @@
       localStorage.setItem("autogestao_context", JSON.stringify({ branch_id: branchId, pos_id: posId }));
       contextPanel.classList.add("hidden");
       await originalRefresh();
+      applyRoleVisibility(decodePayload(state.token)?.role);
       contextLabel.textContent = "Empresa: " + result.context.company_id + " | Filial: " + result.context.branch_name + " | PDV: " + result.context.pos_name;
       notice("Contexto operacional selecionado.");
     } catch (error) {
@@ -90,6 +98,7 @@
     }
     if (payload.typ === "operational") {
       await originalRefresh();
+      applyRoleVisibility(payload.role);
       const saved = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
       contextLabel.textContent = "Sessão operacional ativa | PDV #" + (saved.pos_id || payload.pos_id);
       contextPanel.classList.add("hidden");

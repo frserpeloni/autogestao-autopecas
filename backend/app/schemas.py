@@ -98,6 +98,41 @@ class PurchaseCreate(BaseModel):
 class PurchaseItemRead(PurchaseItemCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    received_quantity: Decimal = Decimal("0.000")
+    remaining_quantity: Decimal = Decimal("0.000")
+
+
+class PurchaseReceiveItemCreate(BaseModel):
+    purchase_item_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+
+
+class PurchaseReceiveCreate(BaseModel):
+    items: list[PurchaseReceiveItemCreate] | None = Field(default=None, min_length=1, max_length=500)
+    notes: str | None = Field(default=None, max_length=500)
+    idempotency_key: str = Field(min_length=8, max_length=80)
+
+
+class PurchaseReceiptItemRead(BaseModel):
+    purchase_item_id: int
+    product_id: int
+    sku: str
+    description: str
+    quantity: Decimal
+    unit_cost: Decimal
+
+
+class PurchaseReceiptRead(BaseModel):
+    id: int
+    idempotency_key: str
+    branch_id: int | None
+    branch_name: str | None
+    pos_id: int | None
+    received_by: str
+    received_at: datetime
+    notes: str | None
+    items: list[PurchaseReceiptItemRead]
+
 
 class PurchaseRead(BaseModel):
     id: int
@@ -110,6 +145,7 @@ class PurchaseRead(BaseModel):
     created_at: datetime
     received_at: datetime | None
     items: list[PurchaseItemRead]
+    receipts: list[PurchaseReceiptRead] = Field(default_factory=list)
 
 
 class PurchaseUpdate(PurchaseCreate):
