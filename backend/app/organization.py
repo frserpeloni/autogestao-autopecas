@@ -418,17 +418,33 @@ def list_operational_contexts(
 def _select_operational_context(
     payload: ContextSelection, user: User, db: Session,
 ):
+    trace_context = user.role == "owner"
+    if trace_context:
+        print("[AUTH-CONTEXT] selection:branch:start", flush=True)
     branch = _branch_access(db, user, payload.branch_id)
+    if trace_context:
+        print("[AUTH-CONTEXT] selection:branch:complete", flush=True)
+    if trace_context:
+        print("[AUTH-CONTEXT] selection:pos:start", flush=True)
     pos = db.scalar(select(PointOfSale).where(
         PointOfSale.id == payload.pos_id,
         PointOfSale.company_id == user.company_id,
         PointOfSale.branch_id == branch.id,
         PointOfSale.active.is_(True),
     ))
+    if trace_context:
+        print("[AUTH-CONTEXT] selection:pos:complete", flush=True)
     if pos is None:
         raise HTTPException(status_code=404, detail="PDV não encontrado nesta filial ou está inativo.")
+    if trace_context:
+        print("[AUTH-CONTEXT] selection:token:start", flush=True)
     token = issue_context_token(user, branch, pos, db)
+    if trace_context:
+        print("[AUTH-CONTEXT] selection:token:complete", flush=True)
+        print("[AUTH-CONTEXT] selection:commit:start", flush=True)
     db.commit()
+    if trace_context:
+        print("[AUTH-CONTEXT] selection:commit:complete", flush=True)
     return {
         "access_token": token,
         "token_type": "bearer",
