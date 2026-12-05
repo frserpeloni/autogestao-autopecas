@@ -18,7 +18,14 @@ app.include_router(finance_router)
 
 @app.on_event("startup")
 def create_development_tables():
-    if os.getenv("AUTOGESTAO_AUTO_CREATE_SCHEMA", "true").lower() == "true":
+    environment = os.getenv("AUTOGESTAO_ENV", "production").strip().lower()
+    auto_create = os.getenv("AUTOGESTAO_AUTO_CREATE_SCHEMA", "false").strip().lower()
+    if auto_create in {"1", "true", "yes", "on"}:
+        if environment not in {"development", "test"}:
+            raise RuntimeError(
+                "AUTOGESTAO_AUTO_CREATE_SCHEMA só é permitido em development ou test. "
+                "Em produção, aplique as migrações Alembic antes de iniciar a API."
+            )
         Base.metadata.create_all(bind=engine)
 
 @app.get("/health")
