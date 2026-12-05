@@ -110,6 +110,7 @@ class PurchaseReceiveItemCreate(BaseModel):
 class PurchaseReceiveCreate(BaseModel):
     items: list[PurchaseReceiveItemCreate] | None = Field(default=None, min_length=1, max_length=500)
     notes: str | None = Field(default=None, max_length=500)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=80)
 
 
 class PurchaseReceiptItemRead(BaseModel):
