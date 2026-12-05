@@ -846,9 +846,19 @@ class ProductApiTests(unittest.TestCase):
             f"/api/purchases/{purchase_id}/receive",
             headers=headers1,
             json={"items": [{"purchase_item_id": purchase_item_id, "quantity": "4.000"}],
-                  "notes": "Primeira entrega"},
+                  "notes": "Primeira entrega", "idempotency_key": "rec-parcial-stage-0001"},
         )
         self.assertEqual(first.status_code, 200, first.text)
+        retry_first = self.client.post(
+            f"/api/purchases/{purchase_id}/receive",
+            headers=headers1,
+            json={"items": [{"purchase_item_id": purchase_item_id, "quantity": "4.000"}],
+                  "notes": "Primeira entrega", "idempotency_key": "rec-parcial-stage-0001"},
+        )
+        self.assertEqual(retry_first.status_code, 200, retry_first.text)
+        self.assertEqual(len(retry_first.json()["receipts"]), 1)
+        retry_stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers1)
+        self.assertEqual(retry_stock.json()["quantity"], "4.000")
         self.assertEqual(first.json()["status"], "PARTIALLY_RECEIVED")
         self.assertEqual(first.json()["items"][0]["received_quantity"], "4.000")
         self.assertEqual(first.json()["items"][0]["remaining_quantity"], "6.000")
@@ -859,7 +869,7 @@ class ProductApiTests(unittest.TestCase):
             f"/api/purchases/{purchase_id}/receive",
             headers=headers2,
             json={"items": [{"purchase_item_id": purchase_item_id, "quantity": "3.000"}],
-                  "notes": "Entrega na segunda filial"},
+                  "notes": "Entrega na segunda filial", "idempotency_key": "rec-parcial-stage-0002"},
         )
         self.assertEqual(second.status_code, 200, second.text)
         self.assertEqual(second.json()["status"], "PARTIALLY_RECEIVED")
@@ -871,7 +881,8 @@ class ProductApiTests(unittest.TestCase):
         over_receipt = self.client.post(
             f"/api/purchases/{purchase_id}/receive",
             headers=headers1,
-            json={"items": [{"purchase_item_id": purchase_item_id, "quantity": "4.000"}]},
+            json={"items": [{"purchase_item_id": purchase_item_id, "quantity": "4.000"}],
+                  "idempotency_key": "rec-parcial-stage-0003"},
         )
         self.assertEqual(over_receipt.status_code, 409, over_receipt.text)
         unchanged = self.client.get(f"/api/products/{product_id}/stock", headers=headers1)
