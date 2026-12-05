@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 
 os.environ.setdefault("AUTOGESTAO_AUTH_SECRET", "operational-context-tests-secret-32-bytes")
@@ -67,9 +68,10 @@ class OperationalContextTests(unittest.TestCase):
             get_authenticated_user(self.credentials(token), self.db).id,
             self.operator.id,
         )
-        with self.assertRaises(HTTPException) as denied:
-            get_current_user(self.credentials(token), self.operator, self.db)
-        self.assertEqual(denied.exception.status_code, 409)
+        with patch.dict(os.environ, {"AUTOGESTAO_REQUIRE_OPERATIONAL_CONTEXT": "true"}):
+            with self.assertRaises(HTTPException) as denied:
+                get_current_user(self.credentials(token), self.operator, self.db)
+            self.assertEqual(denied.exception.status_code, 409)
 
     def test_context_token_binds_company_branch_and_pos_for_15_minutes(self):
         token = issue_context_token(self.operator, self.branch, self.pos, self.db)
