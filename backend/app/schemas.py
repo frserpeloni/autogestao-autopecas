@@ -62,6 +62,8 @@ class InventoryMovementRead(InventoryMovementCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
     product_id: int
+    branch_id: int | None
+    pos_id: int | None
     created_by: str
     created_at: datetime
 

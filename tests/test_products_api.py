@@ -1,5 +1,6 @@
 import os
 from decimal import Decimal
+from datetime import datetime, timezone
 import tempfile
 import unittest
 from pathlib import Path
@@ -638,6 +639,151 @@ class ProductApiTests(unittest.TestCase):
         payables = self.client.get("/api/finance/payables", headers=headers)
         self.assertEqual(payables.status_code, 200)
         self.assertEqual({row["id"] for row in payables.json()}, payable_ids_before)
+
+    def test_cash_and_sales_are_isolated_by_operational_pos(self):
+        from sqlalchemy import select
+        from backend.app.database import SessionLocal
+        from backend.app.models import Company, Branch, PointOfSale, User, UserBranchAccess
+        from backend.app.security import hash_password, issue_context_token
+
+        with SessionLocal() as db:
+            company = db.get(Company, "empresa-a")
+            if company is None:
+                db.add(Company(id="empresa-a", display_name="Empresa A", active=True))
+                db.flush()
+            admin = db.scalar(select(User).where(
+                User.company_id == "empresa-a", User.username == "admin"
+            ))
+            operator = User(
+                company_id="empresa-a", username="operador-pos-scope",
+                password_hash=hash_password("senha-operador-pos"), role="operator",
+            )
+            db.add(operator)
+            db.flush()
+            branch = Branch(company_id="empresa-a", code="SCOPE-01", name="Filial Escopo")
+            db.add(branch)
+            db.flush()
+            pos1 = PointOfSale(
+                company_id="empresa-a", branch_id=branch.id,
+                code="SCOPE-PDV-01", name="PDV Escopo 1",
+            )
+            pos2 = PointOfSale(
+                company_id="empresa-a", branch_id=branch.id,
+                code="SCOPE-PDV-02", name="PDV Escopo 2",
+            )
+            db.add_all([pos1, pos2])
+            db.flush()
+            for target in (admin, operator):
+                db.add(UserBranchAccess(
+                    company_id="empresa-a", user_id=target.id, branch_id=branch.id,
+                    granted_by_user_id=admin.id, reason="Teste de escopo por PDV",
+                    created_at=datetime.now(timezone.utc),
+                ))
+            tokens = {
+                "admin_pos1": issue_context_token(admin, branch, pos1, db),
+                "admin_pos2": issue_context_token(admin, branch, pos2, db),
+                "operator_pos1": issue_context_token(operator, branch, pos1, db),
+                "operator_pos2": issue_context_token(operator, branch, pos2, db),
+            }
+            db.commit()
+            branch_id, pos1_id, pos2_id = branch.id, pos1.id, pos2.id
+
+        headers = {
+            key: {"Authorization": "Bearer " + token}
+            for key, token in tokens.items()
+        }
+        opened1 = self.client.post(
+            "/api/cash-registers", headers=headers["admin_pos1"],
+            json={"opening_float": "50.00"},
+        )
+        opened2 = self.client.post(
+            "/api/cash-registers", headers=headers["admin_pos2"],
+            json={"opening_float": "70.00"},
+        )
+        self.assertEqual(opened1.status_code, 201, opened1.text)
+        self.assertEqual(opened2.status_code, 201, opened2.text)
+        self.assertNotEqual(opened1.json()["id"], opened2.json()["id"])
+        self.assertEqual(opened1.json()["branch_id"], branch_id)
+        self.assertEqual(opened1.json()["pos_id"], pos1_id)
+        self.assertEqual(opened2.json()["pos_id"], pos2_id)
+
+        current1 = self.client.get("/api/cash-registers/current", headers=headers["admin_pos1"])
+        current2 = self.client.get("/api/cash-registers/current", headers=headers["admin_pos2"])
+        self.assertEqual(current1.json()["id"], opened1.json()["id"])
+        self.assertEqual(current2.json()["id"], opened2.json()["id"])
+
+        product = self.client.post("/api/products", headers=headers["admin_pos1"], json={
+            "sku": "SCOPE-PDV-PROD-01", "description": "Produto com estoque compartilhado",
+            "sale_price": "12.00",
+        })
+        self.assertEqual(product.status_code, 201, product.text)
+        product_id = product.json()["id"]
+        incoming = self.client.post(
+            f"/api/products/{product_id}/inventory/movements",
+            headers=headers["admin_pos1"],
+            json={"direction": "IN", "quantity": "5.000", "unit_cost": "6.0000"},
+        )
+        self.assertEqual(incoming.status_code, 201, incoming.text)
+        self.assertEqual(incoming.json()["branch_id"], branch_id)
+        self.assertEqual(incoming.json()["pos_id"], pos1_id)
+
+        wrong_register_movement = self.client.post(
+            f"/api/cash-registers/{opened2.json()['id']}/movements",
+            headers=headers["admin_pos1"],
+            json={"movement_type": "SUPRIMENTO", "amount": "5.00"},
+        )
+        self.assertEqual(wrong_register_movement.status_code, 404)
+        right_register_movement = self.client.post(
+            f"/api/cash-registers/{opened2.json()['id']}/movements",
+            headers=headers["admin_pos2"],
+            json={"movement_type": "SUPRIMENTO", "amount": "5.00"},
+        )
+        self.assertEqual(right_register_movement.status_code, 201, right_register_movement.text)
+        self.assertEqual(right_register_movement.json()["pos_id"], pos2_id)
+
+        sale_payload = {
+            "idempotency_key": "sale-pos-scope-0001",
+            "items": [{"product_id": product_id, "quantity": "1.000", "discount": "0.00"}],
+            "payments": [{"method": "DINHEIRO", "amount": "12.00"}],
+        }
+        sale = self.client.post("/api/sales", headers=headers["admin_pos2"], json=sale_payload)
+        self.assertEqual(sale.status_code, 201, sale.text)
+        self.assertEqual(sale.json()["branch_id"], branch_id)
+        self.assertEqual(sale.json()["pos_id"], pos2_id)
+
+        operator_pos1_sales = self.client.get("/api/sales", headers=headers["operator_pos1"])
+        operator_pos2_sales = self.client.get("/api/sales", headers=headers["operator_pos2"])
+        self.assertEqual(operator_pos1_sales.status_code, 200, operator_pos1_sales.text)
+        self.assertEqual(operator_pos2_sales.status_code, 200, operator_pos2_sales.text)
+        self.assertNotIn(sale.json()["id"], {item["id"] for item in operator_pos1_sales.json()})
+        self.assertIn(sale.json()["id"], {item["id"] for item in operator_pos2_sales.json()})
+
+        wrong_close = self.client.post(
+            f"/api/cash-registers/{opened2.json()['id']}/close",
+            headers=headers["admin_pos1"],
+        )
+        self.assertEqual(wrong_close.status_code, 409)
+        close1 = self.client.post(
+            f"/api/cash-registers/{opened1.json()['id']}/close",
+            headers=headers["admin_pos1"],
+        )
+        close2 = self.client.post(
+            f"/api/cash-registers/{opened2.json()['id']}/close",
+            headers=headers["admin_pos2"],
+        )
+        self.assertEqual(close1.status_code, 200, close1.text)
+        self.assertEqual(close2.status_code, 200, close2.text)
+
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers["admin_pos1"])
+        self.assertEqual(stock.json()["quantity"], "4.000")
+        movements = self.client.get(
+            f"/api/products/{product_id}/inventory/movements",
+            headers=headers["admin_pos1"],
+        )
+        self.assertEqual(movements.status_code, 200, movements.text)
+        outgoing = next(item for item in movements.json() if item["direction"] == "OUT")
+        self.assertEqual(outgoing["branch_id"], branch_id)
+        self.assertEqual(outgoing["pos_id"], pos2_id)
 
 if __name__ == "__main__":
     unittest.main()
