@@ -119,6 +119,7 @@ def main():
                 quantity_input.fill("6")
                 assert quantity_input.input_value() == "6", quantity_input.input_value()
                 page.locator("#purchase-items .purchase-unit-cost").fill("19")
+                page.evaluate("""() => { window.__purchaseSubmitSnapshot = null; document.querySelector("#purchase-form").addEventListener("submit", () => { window.__purchaseSubmitSnapshot = {rows: document.querySelectorAll("#purchase-items .purchase-item-row").length, quantities: Array.from(document.querySelectorAll("#purchase-items .purchase-quantity")).map(input => input.value), costs: Array.from(document.querySelectorAll("#purchase-items .purchase-unit-cost")).map(input => input.value)}; }, true); }""")
                 with page.expect_response(
                     lambda response: response.url.endswith("/api/purchases/1")
                     and response.request.method == "PUT"
@@ -126,7 +127,7 @@ def main():
                     page.get_by_role("button", name="Salvar alterações").click()
                 update_response = update_response_info.value
                 update_request = json.loads(update_response.request.post_data)
-                print("Diagnóstico dos campos antes do envio:", page.locator("#purchase-items").evaluate("(root) => ({rows: root.querySelectorAll('.purchase-item-row').length, quantities: Array.from(root.querySelectorAll('.purchase-quantity')).map(input => input.value), costs: Array.from(root.querySelectorAll('.purchase-unit-cost')).map(input => input.value), globalRows: document.querySelectorAll('.purchase-item-row').length, globalQuantities: Array.from(document.querySelectorAll('.purchase-quantity')).map(input => input.value)})"))
+                print("Diagnóstico capturado no submit:", page.evaluate("window.__purchaseSubmitSnapshot"))
                 print("Payload recebido pelo navegador:", update_request)
                 assert update_request["items"][0]["quantity"] == "6", update_request
                 assert update_response.ok, update_response.text()
