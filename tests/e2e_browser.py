@@ -132,6 +132,8 @@ def main():
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
                 page = browser.new_page()
+                page_errors = []
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
                 page.goto(BASE_URL, wait_until="networkidle")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
@@ -268,7 +270,16 @@ def main():
                 page.locator("#context-branch").select_option(label="01 · Matriz")
                 page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
                 page.get_by_role("button", name="Entrar no PDV").click()
-                page.locator("#app-panel").wait_for(state="visible")
+                try:
+                    page.locator("#app-panel").wait_for(state="visible", timeout=10000)
+                except Exception as error:
+                    context_error = page.locator("#context-result").inner_text()
+                    notice_error = page.locator("#notice").inner_text()
+                    raise AssertionError(
+                        "Falha ao ativar contexto do OWNER. "
+                        f"contexto={context_error!r}; aviso={notice_error!r}; "
+                        f"erros_javascript={page_errors!r}"
+                    ) from error
                 page.locator('nav button[data-tab="users"]').wait_for(state="visible")
                 page.locator('nav button[data-tab="users"]').click()
                 page.locator("#user-permission-target").select_option(label="operator-e2e · operator")
