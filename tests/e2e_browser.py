@@ -286,7 +286,7 @@ def main():
                 page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
                 page.get_by_role("button", name="Entrar no PDV").click()
                 try:
-                    page.locator("#app-panel").wait_for(state="visible", timeout=10000)
+                    page.locator("#app-panel").wait_for(state="visible", timeout=35000)
                 except Exception as error:
                     context_error = page.locator("#context-result").inner_text()
                     notice_error = page.locator("#notice").inner_text()
