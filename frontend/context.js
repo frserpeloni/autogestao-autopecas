@@ -23,11 +23,60 @@
   let availableContexts = [];
   let renewing = false;
 
-  function applyRoleVisibility(role) {
-    const restrictedTabs = role === "operator" ? ["purchases", "discounts", "payables"] : [];
-    document.querySelectorAll("nav button[data-tab]").forEach(button => {
-      button.classList.toggle("hidden", restrictedTabs.includes(button.dataset.tab));
+  async function applyPermissionVisibility() {
+    const response = await fetch("/api/auth/permissions", {
+      headers: { Authorization: "Bearer " + state.token }
     });
+    if (!response.ok) throw new Error("Não foi possível carregar as permissões da sessão.");
+    const data = await response.json();
+    const permissions = data.permissions || [];
+    window.__autogestaoPermissions = permissions;
+    const has = code => permissions.includes(code);
+    const tabPermissions = {
+      products: "product.read",
+      stock: "inventory.read",
+      suppliers: "supplier.manage",
+      purchases: "purchase.read",
+      pos: "sale.create",
+      sales: "sale.read",
+      discounts: "discount.limit.manage",
+      payables: "payable.read"
+    };
+    document.querySelectorAll("nav button[data-tab]").forEach(button => {
+      const permission = tabPermissions[button.dataset.tab];
+      button.classList.toggle("hidden", permission ? !has(permission) : false);
+    });
+
+    const visibility = [
+      ["#product-form", "product.create"],
+      ["#stock-form", "inventory.adjust"],
+      ["#supplier-form", "supplier.manage"],
+      ["#purchase-form", "purchase.create"],
+      ["#purchase-receive-panel", "purchase.receive"],
+      ["#discount-limit-form", "discount.limit.manage"],
+      ["#payable-form", "payable.create"],
+      ["#pos-add-form", "sale.create"],
+      ["#cash-open", "cash.open"],
+      ["#cash-movement-form", "cash.movement.create"]
+    ];
+    for (const [selector, permission] of visibility) {
+      const element = document.querySelector(selector);
+      if (element) element.classList.toggle("hidden", !has(permission));
+    }
+    const closeButton = document.querySelector("#cash-close");
+    if (closeButton) closeButton.classList.toggle("hidden", !has("cash.close.own") && !has("cash.close.others"));
+    const reason = document.querySelector("#cash-close-reason");
+    if (reason?.parentElement) reason.parentElement.classList.toggle("hidden", !has("cash.close.others"));
+    const cashStatus = document.querySelector("#cash-status");
+    if (cashStatus) cashStatus.classList.toggle("hidden", !has("cash.read.own_pos"));
+    for (const selector of ["#sales-report-summary", "#sales-report-payments", "#sales-report-operators"]) {
+      const element = document.querySelector(selector);
+      if (element) element.classList.toggle("hidden", !has("report.branch.read"));
+    }
+    const active = document.querySelector("nav button.active");
+    if (active?.classList.contains("hidden")) {
+      document.querySelector("nav button:not(.hidden)")?.click();
+    }
   }
 
   function showContextPanel(show) {
@@ -76,8 +125,8 @@
       localStorage.setItem("autogestao_token", state.token);
       localStorage.setItem("autogestao_context", JSON.stringify({ branch_id: branchId, pos_id: posId }));
       contextPanel.classList.add("hidden");
+      await applyPermissionVisibility();
       await originalRefresh();
-      applyRoleVisibility(decodePayload(state.token)?.role);
       contextLabel.textContent = "Empresa: " + result.context.company_id + " | Filial: " + result.context.branch_name + " | PDV: " + result.context.pos_name;
       notice("Contexto operacional selecionado.");
     } catch (error) {
@@ -97,8 +146,8 @@
       return;
     }
     if (payload.typ === "operational") {
+      await applyPermissionVisibility();
       await originalRefresh();
-      applyRoleVisibility(payload.role);
       const saved = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
       contextLabel.textContent = "Sessão operacional ativa | PDV #" + (saved.pos_id || payload.pos_id);
       contextPanel.classList.add("hidden");
@@ -111,6 +160,7 @@
     localStorage.removeItem("autogestao_context");
     contextPanel.classList.add("hidden");
     contextLabel.textContent = "";
+    window.__autogestaoPermissions = [];
   });
 
   async function renewContextIfNeeded() {
