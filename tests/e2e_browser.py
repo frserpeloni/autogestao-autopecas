@@ -116,6 +116,28 @@ def main():
                 purchase_row = page.locator("#purchases-list tr").filter(has_text="E2E-PED-001")
                 purchase_row.get_by_role("button", name="Editar").click()
                 quantity_input = page.locator("#purchase-items .purchase-quantity")
+                page.evaluate("""() => {
+                    const input = document.querySelector("#purchase-items .purchase-quantity");
+                    window.__purchaseFieldEvents = [];
+                    for (const type of ["beforeinput", "input", "change", "focus", "blur"]) {
+                        input.addEventListener(type, event => window.__purchaseFieldEvents.push({
+                            type, value: input.value, active: document.activeElement === input,
+                            time: performance.now()
+                        }), true);
+                    }
+                    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+                    Object.defineProperty(input, "value", {
+                        configurable: true,
+                        get() { return descriptor.get.call(this); },
+                        set(value) {
+                            window.__purchaseFieldEvents.push({
+                                type: "js-value-set", value: String(value),
+                                stack: new Error().stack
+                            });
+                            descriptor.set.call(this, value);
+                        }
+                    });
+                }""")
                 quantity_input.fill("6")
                 print("Diagnóstico após fill da quantidade:", page.evaluate("""() => { const input = document.querySelector("#purchase-items .purchase-quantity"); return {value: input?.value, outerHTML: input?.outerHTML, disabled: input?.disabled, readOnly: input?.readOnly, active: document.activeElement === input, rows: document.querySelectorAll("#purchase-items .purchase-item-row").length}; }"""))
                 assert quantity_input.input_value() == "6", quantity_input.input_value()
