@@ -260,7 +260,32 @@ def main():
                 page.locator("#context-branch").select_option(label="01 · Matriz")
                 page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
                 page.get_by_role("button", name="Entrar no PDV").click()
-                page.locator("#app-panel").wait_for(state="visible")
+                try:
+                    page.locator("#app-panel").wait_for(state="visible", timeout=30000)
+                except Exception as error:
+                    context_error = page.locator("#context-result").text_content()
+                    notice_error = page.locator("#notice").text_content()
+                    form_state = page.locator("#context-form").evaluate(
+                        """form => ({
+                            branch: form.querySelector('#context-branch').value,
+                            pos: form.querySelector('#context-pos').value,
+                            submitDisabled: form.querySelector('button[type=submit]')?.disabled,
+                            valid: form.checkValidity()
+                        })"""
+                    )
+                    server.terminate()
+                    try:
+                        server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+                        server.wait(timeout=5)
+                    server_output = server.stdout.read() if server.stdout else ""
+                    raise AssertionError(
+                        "Falha ao ativar contexto do OPERATOR. "
+                        f"contexto={context_error!r}; aviso={notice_error!r}; "
+                        f"formulario={form_state!r}; eventos_api={api_events!r}; "
+                        f"erros_javascript={page_errors!r}; log_servidor={server_output[-12000:]!r}"
+                    ) from error
                 page.locator('nav button[data-tab="products"]').wait_for(state="visible")
                 page.locator('nav button[data-tab="stock"]').wait_for(state="visible")
                 page.locator('nav button[data-tab="pos"]').wait_for(state="visible")
