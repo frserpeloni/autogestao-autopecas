@@ -1,4 +1,4 @@
-"""Browser-level homologation for the operational context and commercial flow."""
+"""Browser-level homologation for operational context switching and commercial flows."""
 import os
 import subprocess
 import tempfile
@@ -42,28 +42,39 @@ with SessionLocal() as db:
         db.add(company)
         db.flush()
     user = db.scalar(select(User).where(User.company_id == "tiger", User.username == "admin"))
-    branch = db.scalar(select(Branch).where(Branch.company_id == "tiger", Branch.code == "01"))
-    if branch is None:
-        branch = Branch(company_id="tiger", code="01", name="Matriz")
-        db.add(branch)
-        db.flush()
-    pos = db.scalar(select(PointOfSale).where(PointOfSale.company_id == "tiger", PointOfSale.branch_id == branch.id, PointOfSale.code == "PDV-01"))
-    if pos is None:
-        pos = PointOfSale(company_id="tiger", branch_id=branch.id, code="PDV-01", name="Balcão 1")
-        db.add(pos)
-        db.flush()
-    access = db.scalar(select(UserBranchAccess).where(
-        UserBranchAccess.company_id == "tiger",
-        UserBranchAccess.user_id == user.id,
-        UserBranchAccess.branch_id == branch.id,
-        UserBranchAccess.revoked_at.is_(None),
-    ))
-    if access is None:
-        db.add(UserBranchAccess(
-            company_id="tiger", user_id=user.id, branch_id=branch.id,
-            granted_by_user_id=user.id, reason="Fixture E2E",
-            created_at=datetime.now(timezone.utc),
+    for code, branch_name, pos_code, pos_name in (
+        ("01", "Matriz", "PDV-01", "Balcão 1"),
+        ("02", "Filial 2", "PDV-02", "Balcão 2"),
+    ):
+        branch = db.scalar(select(Branch).where(Branch.company_id == "tiger", Branch.code == code))
+        if branch is None:
+            branch = Branch(company_id="tiger", code=code, name=branch_name)
+            db.add(branch)
+            db.flush()
+        pos = db.scalar(select(PointOfSale).where(
+            PointOfSale.company_id == "tiger",
+            PointOfSale.branch_id == branch.id,
+            PointOfSale.code == pos_code,
         ))
+        if pos is None:
+            pos = PointOfSale(
+                company_id="tiger", branch_id=branch.id,
+                code=pos_code, name=pos_name,
+            )
+            db.add(pos)
+            db.flush()
+        access = db.scalar(select(UserBranchAccess).where(
+            UserBranchAccess.company_id == "tiger",
+            UserBranchAccess.user_id == user.id,
+            UserBranchAccess.branch_id == branch.id,
+            UserBranchAccess.revoked_at.is_(None),
+        ))
+        if access is None:
+            db.add(UserBranchAccess(
+                company_id="tiger", user_id=user.id, branch_id=branch.id,
+                granted_by_user_id=user.id, reason="Fixture E2E",
+                created_at=datetime.now(timezone.utc),
+            ))
     db.commit()
 """
     subprocess.run([python, "-c", seed_code], cwd=ROOT, env=env, check=True)
@@ -190,6 +201,27 @@ def main():
                 page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
                 page.get_by_role("button", name="Estoque").click()
                 page.get_by_text("Saldo: 11.000 UN").wait_for()
+
+                page.get_by_role("button", name="Trocar filial / PDV").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="02 · Filial 2")
+                page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for()
+
+                previous_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                page.get_by_role("button", name="Sair").click()
+                page.locator("#login-panel").wait_for(state="visible")
+                status = page.evaluate(
+                    """async token => {
+                      const response = await fetch('/api/auth/contexts', {
+                        headers: { Authorization: 'Bearer ' + token }
+                      });
+                      return response.status;
+                    }""",
+                    previous_token,
+                )
+                assert status == 401, f"Token deveria estar revogado, recebeu HTTP {status}"
                 browser.close()
         finally:
             server.terminate()
