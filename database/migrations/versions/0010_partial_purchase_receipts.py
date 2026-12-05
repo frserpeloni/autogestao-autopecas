@@ -103,6 +103,43 @@ def upgrade():
     )
 
 
+    # Preserve fully received legacy purchases as unassigned receipt records.
+    op.execute(
+        """
+        INSERT INTO purchase_receipts
+            (company_id, purchase_id, branch_id, pos_id, received_by, received_at, notes)
+        SELECT
+            company_id,
+            id,
+            NULL,
+            NULL,
+            COALESCE(received_by, 'LEGACY_UNASSIGNED'),
+            COALESCE(received_at, created_at),
+            'Recebimento legado sem filial ou PDV identificados'
+        FROM purchases
+        WHERE status = 'RECEIVED'
+        """
+    )
+    op.execute(
+        """
+        INSERT INTO purchase_receipt_items
+            (company_id, receipt_id, purchase_id, purchase_item_id, quantity, unit_cost)
+        SELECT
+            receipt.company_id,
+            receipt.id,
+            item.purchase_id,
+            item.id,
+            item.quantity,
+            item.unit_cost
+        FROM purchase_receipts AS receipt
+        JOIN purchase_items AS item
+          ON item.company_id = receipt.company_id
+         AND item.purchase_id = receipt.purchase_id
+        WHERE receipt.notes = 'Recebimento legado sem filial ou PDV identificados'
+        """
+    )
+
+
 def downgrade():
     op.drop_index("ix_purchase_receipt_items_company_purchase", table_name="purchase_receipt_items")
     op.drop_index("ix_purchase_receipt_items_purchase_item_id", table_name="purchase_receipt_items")
