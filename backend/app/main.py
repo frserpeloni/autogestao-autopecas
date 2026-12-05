@@ -757,6 +757,8 @@ def create_sale(payload: SaleCreate, user: User = Depends(get_current_user), db:
             Sale.company_id == user.company_id, Sale.idempotency_key == payload.idempotency_key
         ))
         if existing is not None:
+            if existing.branch_id != branch_id or existing.pos_id != pos_id:
+                raise HTTPException(status_code=409, detail="Chave de venda já vinculada a outro PDV.")
             return _sale_payload(existing, db)
         raise HTTPException(status_code=409, detail="Conflito ao registrar venda. Tente consultar o histórico.")
     db.refresh(sale)
