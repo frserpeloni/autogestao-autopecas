@@ -495,6 +495,9 @@ def _sales_visibility_scope(user: User, db: Session):
         _, pos_id = _operational_scope(user)
         return [Sale.pos_id.is_(None)] if pos_id is None else [Sale.pos_id == pos_id]
     if user.role == "admin":
+        branch_id, _ = _operational_scope(user)
+        if branch_id is None:
+            return []
         branch_ids = list(db.scalars(select(UserBranchAccess.branch_id).where(
             UserBranchAccess.company_id == user.company_id,
             UserBranchAccess.user_id == user.id,
