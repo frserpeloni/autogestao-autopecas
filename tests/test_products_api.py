@@ -1106,5 +1106,63 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(own_close.status_code, 200, own_close.text)
         self.assertIsNone(own_close.json()["close_reason"])
 
+    def test_operator_can_read_catalog_but_cannot_adjust_stock_or_manage_admin_modules(self):
+        from backend.app.database import SessionLocal
+        from backend.app.models import User
+        from backend.app.security import hash_password
+
+        product = self.client.post("/api/products", headers=self.tokens["empresa-a"], json={
+            "sku": "OPERATOR-READ-001", "description": "Consulta de operador"
+        })
+        self.assertEqual(product.status_code, 201, product.text)
+        product_id = product.json()["id"]
+
+        with SessionLocal() as db:
+            db.add(User(
+                company_id="empresa-a", username="operador-catalogo",
+                password_hash=hash_password("senha-operador-catalogo"), role="operator",
+            ))
+            db.commit()
+        login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "operador-catalogo",
+            "password": "senha-operador-catalogo",
+        })
+        self.assertEqual(login.status_code, 200, login.text)
+        headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+
+        self.assertEqual(self.client.get("/api/products", headers=headers).status_code, 200)
+        self.assertEqual(self.client.get(f"/api/products/{product_id}", headers=headers).status_code, 200)
+        self.assertEqual(self.client.get(f"/api/products/{product_id}/stock", headers=headers).status_code, 200)
+        self.assertEqual(self.client.get(
+            f"/api/products/{product_id}/inventory/movements", headers=headers
+        ).status_code, 200)
+        self.assertEqual(self.client.get(
+            f"/api/products/{product_id}/applications", headers=headers
+        ).status_code, 200)
+        self.assertEqual(self.client.get("/api/sales", headers=headers).status_code, 200)
+
+        adjustment = self.client.post(
+            f"/api/products/{product_id}/inventory/movements",
+            headers=headers,
+            json={"direction": "IN", "quantity": "1.000", "unit_cost": "2.0000"},
+        )
+        self.assertEqual(adjustment.status_code, 403)
+        supplier_list = self.client.get("/api/suppliers", headers=headers)
+        self.assertEqual(supplier_list.status_code, 403)
+        supplier_create = self.client.post(
+            "/api/suppliers", headers=headers, json={"name": "Fornecedor sem permissão"}
+        )
+        self.assertEqual(supplier_create.status_code, 403)
+        discount_limits = self.client.get("/api/users/discount-limits", headers=headers)
+        self.assertEqual(discount_limits.status_code, 403)
+        report = self.client.get("/api/reports/sales", headers=headers)
+        self.assertEqual(report.status_code, 403)
+        application_create = self.client.post(
+            f"/api/products/{product_id}/applications",
+            headers=headers,
+            json={"vehicle_make": "Fiat", "vehicle_model": "Siena", "year_start": 2008, "year_end": 2010},
+        )
+        self.assertEqual(application_create.status_code, 403)
+
 if __name__ == "__main__":
     unittest.main()
