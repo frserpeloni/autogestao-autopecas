@@ -145,6 +145,10 @@ def main():
                     if "/api/auth/context" in response.url or "/api/auth/permissions" in response.url
                     else None
                 ))
+                page.on("requestfailed", lambda request: api_events.append({
+                    "event": "requestfailed", "method": request.method,
+                    "url": request.url, "failure": request.failure
+                }) if "/api/" in request.url else None)
                 page.goto(BASE_URL, wait_until="networkidle")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
@@ -297,11 +301,18 @@ def main():
                             valid: form.checkValidity()
                         })"""
                     )
+                    server.terminate()
+                    try:
+                        server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+                        server.wait(timeout=5)
+                    server_output = server.stdout.read() if server.stdout else ""
                     raise AssertionError(
                         "Falha ao ativar contexto do OWNER. "
                         f"contexto={context_error!r}; aviso={notice_error!r}; "
                         f"formulario={form_state!r}; eventos_api={api_events!r}; "
-                        f"erros_javascript={page_errors!r}"
+                        f"erros_javascript={page_errors!r}; log_servidor={server_output[-12000:]!r}"
                     ) from error
                 page.locator('nav button[data-tab="users"]').wait_for(state="visible")
                 page.locator('nav button[data-tab="users"]').click()
