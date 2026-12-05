@@ -140,3 +140,93 @@ Os nomes e tipos finais serão definidos após revisão de todos os endpoints, �
 4. Preparar migrações reversíveis e testes de isolamento.
 5. Validar abertura simultânea de caixas em PDVs diferentes e bloqueio no mesmo PDV.
 6. Obter autorização específica antes de qualquer alteração em produção.
+
+
+## Revisão técnica complementar
+
+Esta seção complementa a proposta após comparação com os modelos e endpoints existentes em `develop`. Ela não autoriza implementação.
+
+### 8. Integridade entre empresa, filial, PDV e registros
+
+- Toda relação entre entidades operacionais deve impedir referências cruzadas entre empresas.
+- A validação no endpoint é obrigatória, mas não substitui as garantias do banco.
+- Na modelagem final, avaliar chaves estrangeiras compostas que incluam `company_id`, por exemplo: PDV + empresa, filial + empresa, caixa + PDV + empresa e venda + caixa + empresa.
+- IDs enviados pelo cliente nunca definem o escopo de autorização. O servidor deriva a empresa do usuário autenticado e valida os demais vínculos.
+- Registros filhos de uma venda ou compra devem pertencer à mesma empresa do registro-pai. A implementação deve cobrir também itens, pagamentos, auditoria e movimentos de estoque.
+- A filial e o PDV da venda devem ser consistentes com o caixa utilizado. Não aceitar combinações independentes fornecidas pelo cliente.
+
+### 9. Política de caixa por PDV
+
+- Cada PDV admite no máximo uma sessão de caixa aberta por vez.
+- PDVs diferentes da mesma empresa podem manter caixas abertos simultaneamente.
+- O operador autenticado deve ter permissão para operar naquele PDV e filial.
+- O fechamento registra operador responsável, conferência, valores esperados e valores informados, diferenças e justificativa.
+- Caixa fechado não deve ser reaberto nem ter seus movimentos históricos editados. Correções devem gerar lançamentos compensatórios auditáveis.
+- A permissão para fechar caixa de outro operador deve ser definida como regra de proprietário/supervisor.
+- A restrição de unicidade deve ser por PDV, com proteção contra concorrência no banco, não somente por consulta prévia na API.
+
+### 10. Estoque consolidado e transferências
+
+- O saldo oficial continua calculado no nível empresa + produto.
+- Uma transferência entre filiais não representa entrada ou saída líquida do estoque da empresa.
+- Os dois eventos operacionais da transferência devem compartilhar um identificador único e registrar filial de origem, filial de destino, produto, quantidade, responsável e horários.
+- A implementação deve impedir que a transferência duplique ou reduza o saldo consolidado. Os eventos de transferência precisam ser tratados como um par indivisível e testados contra o cálculo atual do ledger.
+- Não implementar reserva, estoque em trânsito ou saldo por filial sem nova decisão de negócio.
+
+### 11. Compras, recebimentos e financeiro
+
+- O modelo atual de `Purchase` registra fornecedor, estado e datas de recebimento, mas não possui entidade própria de recebimento nem filial. A proposta futura precisa distinguir pedido de compra, recebimento físico e lançamento financeiro.
+- Antes de implementar, decidir se uma compra aceita recebimentos parciais em datas diferentes e em filiais diferentes.
+- Cada recebimento confirmado deve identificar a filial que recebeu, os itens e quantidades efetivamente recebidos, o responsável e a data/hora. O estoque só deve ser atualizado pela quantidade efetivamente recebida.
+- Contas a pagar precisam de regra de atribuição: despesa da empresa, despesa de uma filial ou rateio entre filiais. O modelo atual não define essa dimensão.
+- Não inferir que a filial que solicitou a compra é a mesma que recebeu os produtos ou que deve assumir a despesa.
+
+### 12. Dados históricos e filial legada
+
+- Não atribuir registros antigos à filial principal por conveniência técnica.
+- Para registros cuja filial real não possa ser comprovada, manter a informação como não classificada/legada, com trilha da decisão de migração. Não apresentar essa classificação como filial física real.
+- A filial operacional padrão para novos registros é uma decisão separada da classificação de dados históricos.
+- Antes de exigir `branch_id`, produzir relatório de registros sem classificação, plano de tratamento, contagem por tabela e aprovação do responsável.
+- A migração deve preservar datas, identificadores, valores, vínculos e dados de auditoria originais.
+
+### 13. Lançamentos feitos após contingência manual
+
+- Quando a conexão cair, a operação será anotada manualmente conforme procedimento da loja. O sistema não deve simular que a venda foi registrada online no momento em que ocorreu.
+- No lançamento posterior, registrar separadamente a data/hora informada da operação e a data/hora real de inclusão no sistema.
+- Registrar operador que fez a anotação, usuário que digitou posteriormente, filial, PDV de referência quando aplicável e identificador/referência do documento manual.
+- Prever prevenção de duplicidade e trilha de auditoria para correções.
+- Definir como reconciliar estoque, caixa e pagamentos dessas operações, pois o recebimento de cartão pode ter sido processado diretamente na maquininha durante a indisponibilidade.
+
+### 14. Relatórios e permissões
+
+- Relatórios devem distinguir visão da empresa, visão da filial e visão do PDV, aplicando o escopo autorizado ao usuário.
+- Usuário com acesso a todas as filiais continua limitado à própria empresa.
+- Usuário sem permissão explícita para uma filial deve receber acesso negado, inclusive em consultas por ID.
+- A regra de acesso deve ser aplicada em exportações, relatórios, auditoria, compras, financeiro, estoque e caixa, não somente nas telas principais.
+
+## Decisões de negócio ainda pendentes
+
+Os itens abaixo exigem definição antes de transformar esta proposta em especificação de implementação:
+
+1. Compras: permitir recebimento parcial e recebimentos em filiais diferentes?
+2. Financeiro: contas a pagar serão atribuídas à empresa, a uma filial ou poderão ser rateadas?
+3. Caixa: proprietário/supervisor poderá fechar caixa aberto por outro funcionário? Quem pode autorizar diferenças e ajustes após fechamento?
+4. Contingência manual: qual documento físico será usado como referência e quais campos serão obrigatórios no lançamento posterior?
+5. Dados históricos: aprovar uma classificação técnica "legado/não identificado" quando não houver prova da filial de origem?
+
+Enquanto essas decisões estiverem pendentes, os pontos correspondentes devem permanecer configuráveis ou fora da implementação. Não presumir respostas.
+
+## Cobertura mínima da revisão técnica antes da implementação
+
+A revisão de impacto deve incluir, no mínimo:
+
+- Usuários, papéis e permissões.
+- Produtos e aplicações veiculares.
+- Movimentos de estoque e cálculo do saldo.
+- Fornecedores, compras, itens, recebimentos e auditoria.
+- Caixas, movimentos de caixa, vendas, itens, pagamentos e fechamento.
+- Contas a pagar e demais módulos financeiros.
+- Relatórios, exportações, consultas por identificador e endpoints de histórico.
+- Migrações Alembic, índices únicos, chaves estrangeiras e testes de concorrência.
+
+A implementação só começa depois da aprovação do modelo e das decisões pendentes. Esta revisão não altera código, banco, infraestrutura ou produção.
