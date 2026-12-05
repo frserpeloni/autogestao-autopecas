@@ -12,7 +12,7 @@ class ProductApiTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         os.environ["AUTOGESTAO_DATABASE_URL"] = "sqlite:///" + str(Path(cls.temp.name) / "api_test.sqlite3").replace("\\", "/")
         os.environ["AUTOGESTAO_AUTO_CREATE_SCHEMA"] = "true"
-        os.environ["AUTOGESTAO_AUTH_SECRET"] = "test-secret-for-unit-tests-only"
+        os.environ["AUTOGESTAO_AUTH_SECRET"] = "test-secret-for-unit-tests-only-32bytes"
         from backend.app.main import app
         from backend.app.database import SessionLocal
         from backend.app.models import User

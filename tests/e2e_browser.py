@@ -36,12 +36,16 @@ def main():
             "AUTOGESTAO_ENV": "test",
             "AUTOGESTAO_DATABASE_URL": "sqlite:///" + database.as_posix(),
             "AUTOGESTAO_AUTO_CREATE_SCHEMA": "true",
-            "AUTOGESTAO_AUTH_SECRET": "e2e-secret-not-for-production",
+            "AUTOGESTAO_AUTH_SECRET": "e2e-secret-not-for-production-32bytes",
             "AUTOGESTAO_BOOTSTRAP_COMPANY": "tiger",
             "AUTOGESTAO_BOOTSTRAP_USERNAME": "admin",
             "AUTOGESTAO_BOOTSTRAP_PASSWORD": "E2E-Password-2026!",
         })
         python = os.environ.get("PYTHON", "python")
+        subprocess.run(
+            [python, "-m", "alembic", "upgrade", "head"],
+            cwd=ROOT, env=env, check=True,
+        )
         subprocess.run(
             [python, "scripts/bootstrap_admin.py"],
             cwd=ROOT, env=env, check=True,

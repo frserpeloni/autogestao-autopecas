@@ -14,12 +14,14 @@ def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 def _secret() -> bytes:
-    value = os.getenv("AUTOGESTAO_AUTH_SECRET")
-    if not value:
-        if os.getenv("AUTOGESTAO_ENV", "development") != "development":
-            raise RuntimeError("AUTOGESTAO_AUTH_SECRET precisa estar configurado.")
-        value = "development-only-change-this-secret-before-any-network-use"
-    return value.encode("utf-8")
+    value = os.getenv("AUTOGESTAO_AUTH_SECRET", "")
+    secret = value.encode("utf-8")
+    if len(secret) < 32:
+        raise RuntimeError(
+            "AUTOGESTAO_AUTH_SECRET precisa conter ao menos 32 bytes. "
+            "Configure um segredo aleatório e exclusivo para este ambiente."
+        )
+    return secret
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
