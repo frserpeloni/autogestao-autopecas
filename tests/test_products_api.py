@@ -762,7 +762,7 @@ class ProductApiTests(unittest.TestCase):
             f"/api/cash-registers/{opened2.json()['id']}/close",
             headers=headers["admin_pos1"],
         )
-        self.assertEqual(wrong_close.status_code, 409)
+        self.assertEqual(wrong_close.status_code, 404)
         close1 = self.client.post(
             f"/api/cash-registers/{opened1.json()['id']}/close",
             headers=headers["admin_pos1"],
