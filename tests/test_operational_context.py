@@ -73,6 +73,21 @@ class OperationalContextTests(unittest.TestCase):
                 get_current_user(self.credentials(token), self.db)
             self.assertEqual(denied.exception.status_code, 409)
 
+    def test_owner_can_select_operational_context_without_branch_grant(self):
+        from backend.app.organization import ContextSelection, _select_operational_context
+
+        result = _select_operational_context(
+            ContextSelection(branch_id=self.branch.id, pos_id=self.pos.id),
+            self.owner,
+            self.db,
+        )
+        self.assertEqual(result["context"]["company_id"], "company-a")
+        self.assertEqual(result["context"]["branch_id"], self.branch.id)
+        self.assertEqual(result["context"]["pos_id"], self.pos.id)
+        payload = _decode_verified_token(result["access_token"])
+        self.assertEqual(payload["typ"], "operational")
+        self.assertEqual(payload["sub"], self.owner.username)
+
     def test_context_token_binds_company_branch_and_pos_for_15_minutes(self):
         token = issue_context_token(self.operator, self.branch, self.pos, self.db)
         self.db.commit()
