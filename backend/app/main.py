@@ -737,6 +737,7 @@ def _sale_payload(sale: Sale, db: Session):
 
 @app.post("/api/cash-registers", status_code=201)
 def open_cash_register(payload: CashRegisterOpen, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "cash.open", target_type="cash_register")
     opened = db.scalar(select(CashRegister.id).where(
         *_cash_register_scope(user), CashRegister.status == "OPEN"
     ))
@@ -761,6 +762,7 @@ def open_cash_register(payload: CashRegisterOpen, user: User = Depends(get_curre
 
 @app.get("/api/cash-registers/current")
 def current_cash_register(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "cash.read.own_pos", target_type="cash_register")
     register = db.scalar(select(CashRegister).where(
         *_cash_register_scope(user), CashRegister.status == "OPEN"
     ).order_by(CashRegister.id.desc()))
@@ -773,6 +775,7 @@ def current_cash_register(user: User = Depends(get_current_user), db: Session = 
 
 @app.post("/api/cash-registers/{register_id}/movements", status_code=201)
 def create_cash_movement(register_id: int, payload: CashMovementCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "cash.movement.create", target_type="cash_register", target_id=str(register_id))
     register = _cash_register_or_404(register_id, user, db)
     movement = CashMovement(
         company_id=user.company_id, register_id=register.id, movement_type=payload.movement_type,
@@ -803,14 +806,12 @@ def close_cash_register(
         raise HTTPException(status_code=409, detail="Caixa já fechado ou em processo de fechamento.")
 
     reason = payload.reason.strip() if payload and payload.reason else ""
-    if user.role == "operator":
-        if register.opened_by != user.username:
-            raise HTTPException(status_code=403, detail="Operador só pode fechar o próprio caixa.")
-    elif user.role in {"owner", "admin"}:
-        if register.opened_by != user.username and not reason:
-            raise HTTPException(status_code=422, detail="Informe a justificativa para fechar o caixa de outro funcionário.")
+    if register.opened_by == user.username:
+        require_permission(user, db, "cash.close.own", target_type="cash_register", target_id=str(register_id))
     else:
-        raise HTTPException(status_code=403, detail="Perfil sem permissão para fechar caixa.")
+        require_permission(user, db, "cash.close.others", target_type="cash_register", target_id=str(register_id))
+        if not reason:
+            raise HTTPException(status_code=422, detail="Informe a justificativa para fechar o caixa de outro funcionário.")
 
     claim = db.execute(update(CashRegister).where(
         CashRegister.id == register_id,
