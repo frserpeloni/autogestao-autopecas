@@ -59,6 +59,39 @@ class CompanyBranchPosModelTests(unittest.TestCase):
             UserBranchAccess.user_id == self.operator.id
         )).branch_id, branch.id)
 
+    def test_revoked_scope_can_be_regranted_but_active_scope_is_unique(self):
+        branch = Branch(company_id="company-a", code="01", name="Matriz")
+        self.db.add(branch)
+        self.db.flush()
+        first = UserBranchAccess(
+            company_id="company-a", user_id=self.operator.id, branch_id=branch.id,
+            granted_by_user_id=self.owner.id, reason="Primeira concessão",
+            created_at=datetime.now(timezone.utc),
+        )
+        self.db.add(first)
+        self.db.commit()
+        duplicate = UserBranchAccess(
+            company_id="company-a", user_id=self.operator.id, branch_id=branch.id,
+            granted_by_user_id=self.owner.id, reason="Duplicada",
+            created_at=datetime.now(timezone.utc),
+        )
+        self.db.add(duplicate)
+        with self.assertRaises(IntegrityError):
+            self.db.commit()
+        self.db.rollback()
+        first = self.db.get(UserBranchAccess, first.id)
+        first.revoked_at = datetime.now(timezone.utc)
+        first.revoked_by_user_id = self.owner.id
+        self.db.commit()
+        replacement = UserBranchAccess(
+            company_id="company-a", user_id=self.operator.id, branch_id=branch.id,
+            granted_by_user_id=self.owner.id, reason="Nova concessão",
+            created_at=datetime.now(timezone.utc),
+        )
+        self.db.add(replacement)
+        self.db.commit()
+        self.assertIsNotNone(replacement.id)
+
     def test_foreign_company_branch_reference_is_rejected_by_fk(self):
         branch = Branch(company_id="company-a", code="01", name="Matriz")
         self.db.add(branch)
