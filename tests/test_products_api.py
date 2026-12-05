@@ -911,5 +911,36 @@ class ProductApiTests(unittest.TestCase):
             ["RECEIPT_PARTIAL", "RECEIPT_PARTIAL", "RECEIPT_COMPLETED"],
         )
 
+    def test_operator_cannot_manage_purchases(self):
+        from backend.app.database import SessionLocal
+        from backend.app.models import User
+        from backend.app.security import hash_password
+
+        with SessionLocal() as db:
+            db.add(User(
+                company_id="empresa-a",
+                username="operador-compras-restrito",
+                password_hash=hash_password("senha-operador-compras"),
+                role="operator",
+            ))
+            db.commit()
+        login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a",
+            "username": "operador-compras-restrito",
+            "password": "senha-operador-compras",
+        })
+        self.assertEqual(login.status_code, 200, login.text)
+        headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+        listed = self.client.get("/api/purchases", headers=headers)
+        self.assertEqual(listed.status_code, 403)
+        created = self.client.post("/api/purchases", headers=headers, json={
+            "supplier_id": 1,
+            "number": "PED-OPERADOR-NEGADO",
+            "items": [{"product_id": 1, "quantity": "1.000", "unit_cost": "1.0000"}],
+        })
+        self.assertEqual(created.status_code, 403)
+        received = self.client.post("/api/purchases/1/receive", headers=headers)
+        self.assertEqual(received.status_code, 403)
+
 if __name__ == "__main__":
     unittest.main()
