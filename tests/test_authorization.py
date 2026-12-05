@@ -2,7 +2,7 @@ import os
 import unittest
 from datetime import datetime, timezone
 
-os.environ.setdefault("AUTOGESTAO_AUTH_SECRET", "authorization-tests-secret-only")
+os.environ.setdefault("AUTOGESTAO_AUTH_SECRET", "authorization-tests-secret-with-32-bytes")
 
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
@@ -17,7 +17,7 @@ from backend.app.authorization import (
 )
 from backend.app.database import Base
 from backend.app.models import AuthSession, AuthorizationAudit, PermissionGrant, User
-from backend.app.security import get_current_user, issue_token, revoke_session, hash_password
+from backend.app.security import get_current_user, issue_token, revoke_session, hash_password, _secret
 
 
 class AuthorizationFoundationTests(unittest.TestCase):
@@ -46,6 +46,21 @@ class AuthorizationFoundationTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         self.engine.dispose()
+
+    def test_auth_secret_rejects_values_shorter_than_32_bytes(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"AUTOGESTAO_AUTH_SECRET": "too-short"}):
+            with self.assertRaises(RuntimeError):
+                _secret()
+
+    def test_auth_secret_requires_configuration_outside_development(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"AUTOGESTAO_ENV": "production"}, clear=False):
+            os.environ.pop("AUTOGESTAO_AUTH_SECRET", None)
+            with self.assertRaises(RuntimeError):
+                _secret()
 
     def test_role_base_permissions_and_default_deny(self):
         self.assertTrue(has_permission(self.owner, self.db, "payable.pay"))
