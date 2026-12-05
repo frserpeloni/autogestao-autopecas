@@ -19,7 +19,7 @@ def upgrade():
     )
     op.execute(
         "INSERT INTO companies (id, display_name, active, created_at) "
-        "SELECT DISTINCT company_id, company_id, 1, CURRENT_TIMESTAMP FROM users"
+        "SELECT DISTINCT company_id, company_id, TRUE, CURRENT_TIMESTAMP FROM users"
     )
 
     op.create_table(
@@ -79,12 +79,12 @@ def upgrade():
             name="fk_user_branch_access_granted_by",
         ),
     )
-    op.create_index("ix_user_branch_access_company_id", "user_branch_access", ["company_id"])
+    op.create_index("uq_user_branch_access_active", "user_branch_access", ["company_id", "user_id", "branch_id"], unique=True, sqlite_where=sa.text("revoked_at IS NULL"), postgresql_where=sa.text("revoked_at IS NULL"))\n    op.create_index("ix_user_branch_access_company_id", "user_branch_access", ["company_id"])
     op.create_index("ix_user_branch_access_company_user", "user_branch_access", ["company_id", "user_id"])
 
 
 def downgrade():
-    op.drop_index("ix_user_branch_access_company_user", table_name="user_branch_access")
+    op.drop_index("ix_user_branch_access_company_user", table_name="user_branch_access")\n    op.drop_index("uq_user_branch_access_active", table_name="user_branch_access")
     op.drop_index("ix_user_branch_access_company_id", table_name="user_branch_access")
     op.drop_table("user_branch_access")
     op.drop_index("ix_point_of_sales_branch_id", table_name="point_of_sales")
