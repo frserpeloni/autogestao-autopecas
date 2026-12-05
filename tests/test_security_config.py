@@ -17,7 +17,7 @@ class AuthenticationSecretTests(unittest.TestCase):
                 _secret()
 
     def test_configured_secret_is_returned(self):
-        value = "test-secret-for-unit-tests-only"
+        value = "test-secret-for-unit-tests-only!"
         with patch.dict(os.environ, {"AUTOGESTAO_AUTH_SECRET": value}, clear=True):
             self.assertEqual(_secret(), value.encode("utf-8"))
 
