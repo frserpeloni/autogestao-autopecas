@@ -139,7 +139,8 @@ def main():
                     });
                 }""")
                 quantity_input.fill("6")
-                print("Diagnóstico após fill da quantidade:", page.evaluate("""() => { const input = document.querySelector("#purchase-items .purchase-quantity"); return {value: input?.value, outerHTML: input?.outerHTML, disabled: input?.disabled, readOnly: input?.readOnly, active: document.activeElement === input, rows: document.querySelectorAll("#purchase-items .purchase-item-row").length}; }"""))
+                print("Diagnóstico após fill da quantidade:", page.evaluate("""() => { const input = document.querySelector("#purchase-items .purchase-quantity"); return {value: input?.value, outerHTML: input?.outerHTML, disabled: input?.disabled, readOnly: input?.readOnly, active: document.activeElement === input, rows: document.querySelectorAll("#purchase-items .purchase-item-row").length, events: window.__purchaseFieldEvents}; }"""))
+                print("Valor lido pelo Playwright após fill:", quantity_input.input_value())
                 assert quantity_input.input_value() == "6", quantity_input.input_value()
                 page.locator("#purchase-items .purchase-unit-cost").fill("19")
                 print("Quantidade após preencher custo:", quantity_input.input_value())
