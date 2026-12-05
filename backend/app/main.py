@@ -35,6 +35,16 @@ def create_development_tables():
     if auto_create is None or auto_create.lower() == "true":
         Base.metadata.create_all(bind=engine)
 
+@app.middleware("http")
+async def trace_permission_request(request, call_next):
+    if request.url.path == "/api/auth/permissions":
+        print("[AUTH-TRACE] middleware:request:start", flush=True)
+        response = await call_next(request)
+        print(f"[AUTH-TRACE] middleware:request:complete status={response.status_code}", flush=True)
+        return response
+    return await call_next(request)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "autogestao-api"}
