@@ -1,4 +1,5 @@
 import os
+import secrets
 from pathlib import Path
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import date, datetime, time, timedelta, timezone
@@ -277,6 +278,7 @@ def _purchase_payload(purchase: Purchase, db: Session):
         branch = branch_by_id.get(receipt.branch_id)
         receipt_payload.append({
             "id": receipt.id,
+            "idempotency_key": receipt.idempotency_key,
             "branch_id": receipt.branch_id,
             "branch_name": branch.name if branch else None,
             "pos_id": receipt.pos_id,
@@ -379,6 +381,21 @@ def receive_purchase(
     if purchase is None:
         raise HTTPException(status_code=404, detail="Compra não encontrada.")
 
+    idempotency_key = (
+        payload.idempotency_key
+        if payload is not None and payload.idempotency_key
+        else secrets.token_urlsafe(24)
+    )
+    if payload is not None and payload.idempotency_key:
+        existing_receipt = db.scalar(select(PurchaseReceipt).where(
+            PurchaseReceipt.company_id == user.company_id,
+            PurchaseReceipt.idempotency_key == idempotency_key,
+        ))
+        if existing_receipt is not None:
+            if existing_receipt.purchase_id != purchase_id:
+                raise HTTPException(status_code=409, detail="Chave de recebimento já vinculada a outra compra.")
+            return _purchase_payload(purchase, db)
+
     claim = db.execute(
         update(Purchase)
         .where(
@@ -446,6 +463,7 @@ def receive_purchase(
         receipt = PurchaseReceipt(
             company_id=user.company_id,
             purchase_id=purchase.id,
+            idempotency_key=idempotency_key,
             branch_id=branch_id,
             pos_id=pos_id,
             received_by=user.username,
@@ -506,6 +524,19 @@ def receive_purchase(
             },
         ))
         db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing_receipt = db.scalar(select(PurchaseReceipt).where(
+            PurchaseReceipt.company_id == user.company_id,
+            PurchaseReceipt.idempotency_key == idempotency_key,
+        ))
+        if existing_receipt is not None and existing_receipt.purchase_id == purchase_id:
+            refreshed_purchase = db.scalar(select(Purchase).where(
+                Purchase.id == purchase_id,
+                Purchase.company_id == user.company_id,
+            ))
+            return _purchase_payload(refreshed_purchase, db)
+        raise HTTPException(status_code=409, detail="Conflito ao registrar recebimento. Consulte o histórico da compra.")
     except Exception:
         db.rollback()
         raise
