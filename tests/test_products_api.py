@@ -785,5 +785,131 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(outgoing["branch_id"], branch_id)
         self.assertEqual(outgoing["pos_id"], pos2_id)
 
+    def test_purchase_can_be_received_partially_across_branches(self):
+        from sqlalchemy import select
+        from backend.app.database import SessionLocal
+        from backend.app.models import Company, Branch, PointOfSale, User, UserBranchAccess
+        from backend.app.security import issue_context_token
+
+        with SessionLocal() as db:
+            if db.get(Company, "empresa-a") is None:
+                db.add(Company(id="empresa-a", display_name="Empresa A", active=True))
+                db.flush()
+            admin = db.scalar(select(User).where(
+                User.company_id == "empresa-a", User.username == "admin"
+            ))
+            branch1 = Branch(company_id="empresa-a", code="REC-01", name="Filial Recebimento 1")
+            branch2 = Branch(company_id="empresa-a", code="REC-02", name="Filial Recebimento 2")
+            db.add_all([branch1, branch2])
+            db.flush()
+            pos1 = PointOfSale(company_id="empresa-a", branch_id=branch1.id, code="REC-PDV-01", name="Recebimento 1")
+            pos2 = PointOfSale(company_id="empresa-a", branch_id=branch2.id, code="REC-PDV-02", name="Recebimento 2")
+            db.add_all([pos1, pos2])
+            db.flush()
+            for branch in (branch1, branch2):
+                db.add(UserBranchAccess(
+                    company_id="empresa-a", user_id=admin.id, branch_id=branch.id,
+                    granted_by_user_id=admin.id, reason="Teste de recebimento em filiais",
+                    created_at=datetime.now(timezone.utc),
+                ))
+            token1 = issue_context_token(admin, branch1, pos1, db)
+            token2 = issue_context_token(admin, branch2, pos2, db)
+            db.commit()
+            branch1_id, branch2_id = branch1.id, branch2.id
+            pos1_id, pos2_id = pos1.id, pos2.id
+
+        headers1 = {"Authorization": "Bearer " + token1}
+        headers2 = {"Authorization": "Bearer " + token2}
+        supplier = self.client.post("/api/suppliers", headers=headers1, json={
+            "name": "Fornecedor Recebimento Parcial"
+        })
+        self.assertEqual(supplier.status_code, 201, supplier.text)
+        product = self.client.post("/api/products", headers=headers1, json={
+            "sku": "REC-PARCIAL-001", "description": "Produto com recebimento em etapas"
+        })
+        self.assertEqual(product.status_code, 201, product.text)
+        product_id = product.json()["id"]
+        purchase = self.client.post("/api/purchases", headers=headers1, json={
+            "supplier_id": supplier.json()["id"],
+            "number": "PED-REC-PARCIAL-001",
+            "items": [{
+                "product_id": product_id,
+                "quantity": "10.000",
+                "unit_cost": "8.5000",
+            }],
+        })
+        self.assertEqual(purchase.status_code, 201, purchase.text)
+        purchase_id = purchase.json()["id"]
+        purchase_item_id = purchase.json()["items"][0]["id"]
+
+        first = self.client.post(
+            f"/api/purchases/{purchase_id}/receive",
+            headers=headers1,
+            json={"items": [{"purchase_item_id": purchase_item_id, "quantity": "4.000"}],
+                  "notes": "Primeira entrega"},
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(first.json()["status"], "PARTIALLY_RECEIVED")
+        self.assertEqual(first.json()["items"][0]["received_quantity"], "4.000")
+        self.assertEqual(first.json()["items"][0]["remaining_quantity"], "6.000")
+        self.assertEqual(first.json()["receipts"][0]["branch_id"], branch1_id)
+        self.assertEqual(first.json()["receipts"][0]["pos_id"], pos1_id)
+
+        second = self.client.post(
+            f"/api/purchases/{purchase_id}/receive",
+            headers=headers2,
+            json={"items": [{"purchase_item_id": purchase_item_id, "quantity": "3.000"}],
+                  "notes": "Entrega na segunda filial"},
+        )
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(second.json()["status"], "PARTIALLY_RECEIVED")
+        self.assertEqual(second.json()["items"][0]["received_quantity"], "7.000")
+        self.assertEqual(second.json()["items"][0]["remaining_quantity"], "3.000")
+        self.assertEqual(second.json()["receipts"][1]["branch_id"], branch2_id)
+        self.assertEqual(second.json()["receipts"][1]["pos_id"], pos2_id)
+
+        over_receipt = self.client.post(
+            f"/api/purchases/{purchase_id}/receive",
+            headers=headers1,
+            json={"items": [{"purchase_item_id": purchase_item_id, "quantity": "4.000"}]},
+        )
+        self.assertEqual(over_receipt.status_code, 409, over_receipt.text)
+        unchanged = self.client.get(f"/api/products/{product_id}/stock", headers=headers1)
+        self.assertEqual(unchanged.json()["quantity"], "7.000")
+
+        final_receipt = self.client.post(
+            f"/api/purchases/{purchase_id}/receive",
+            headers=headers1,
+        )
+        self.assertEqual(final_receipt.status_code, 200, final_receipt.text)
+        self.assertEqual(final_receipt.json()["status"], "RECEIVED")
+        self.assertEqual(final_receipt.json()["items"][0]["received_quantity"], "10.000")
+        self.assertEqual(final_receipt.json()["items"][0]["remaining_quantity"], "0.000")
+        self.assertEqual(len(final_receipt.json()["receipts"]), 3)
+        self.assertEqual(
+            [row["branch_id"] for row in final_receipt.json()["receipts"]],
+            [branch1_id, branch2_id, branch1_id],
+        )
+
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers2)
+        self.assertEqual(stock.json()["quantity"], "10.000")
+        movements = self.client.get(
+            f"/api/products/{product_id}/inventory/movements",
+            headers=headers1,
+        )
+        self.assertEqual(movements.status_code, 200, movements.text)
+        self.assertEqual(len(movements.json()), 3)
+        self.assertEqual(
+            [row["pos_id"] for row in movements.json()],
+            [pos1_id, pos2_id, pos1_id],
+        )
+
+        audit = self.client.get(f"/api/purchases/{purchase_id}/audit", headers=headers1)
+        self.assertEqual(audit.status_code, 200, audit.text)
+        self.assertEqual(
+            [row["action"] for row in audit.json()],
+            ["RECEIPT_PARTIAL", "RECEIPT_PARTIAL", "RECEIPT_COMPLETED"],
+        )
+
 if __name__ == "__main__":
     unittest.main()
