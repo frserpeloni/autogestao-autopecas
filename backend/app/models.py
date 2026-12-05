@@ -1,11 +1,11 @@
 from datetime import date, datetime, timezone
-from sqlalchemy import Boolean, Date, DateTime, Index, Integer, JSON, Numeric, String, UniqueConstraint, text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKeyConstraint, Index, Integer, JSON, Numeric, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 from backend.app.database import Base
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = (UniqueConstraint("company_id", "username", name="uq_users_company_username"),)
+    __table_args__ = (UniqueConstraint("company_id", "username", name="uq_users_company_username"), UniqueConstraint("company_id", "id", name="uq_users_company_id"))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     username: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -13,6 +13,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(30), nullable=False, default="operator")
     discount_limit_pct: Mapped[float] = mapped_column(Numeric(5, 2), nullable=False, default=0)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    permissions_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 class Product(Base):
@@ -183,3 +184,58 @@ class AccountsPayable(Base):
     created_by: Mapped[str] = mapped_column(String(80), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     paid_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+
+
+class PermissionGrant(Base):
+    __tablename__ = "permission_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "user_id"], ["users.company_id", "users.id"], name="fk_permission_grants_user"),
+        ForeignKeyConstraint(["company_id", "granted_by_user_id"], ["users.company_id", "users.id"], name="fk_permission_grants_granted_by"),
+        Index("uq_permission_grants_active", "company_id", "user_id", "permission_code", unique=True,
+              sqlite_where=text("revoked_at IS NULL"), postgresql_where=text("revoked_at IS NULL")),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    permission_code: Mapped[str] = mapped_column(String(100), nullable=False)
+    granted_by_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "user_id"], ["users.company_id", "users.id"], name="fk_auth_sessions_user"),
+        Index("ix_auth_sessions_company_user", "company_id", "user_id"),
+        Index("ix_auth_sessions_expires_at", "expires_at"),
+    )
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    permissions_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class AuthorizationAudit(Base):
+    __tablename__ = "authorization_audit"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "actor_user_id"], ["users.company_id", "users.id"], name="fk_authorization_audit_actor"),
+        Index("ix_authorization_audit_company_time", "company_id", "occurred_at"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    actor_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    action: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    result: Mapped[str] = mapped_column(String(12), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
