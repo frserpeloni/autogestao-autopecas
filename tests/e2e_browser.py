@@ -33,6 +33,8 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from backend.app.database import Base, engine, SessionLocal
 from backend.app.models import Company, User, Branch, PointOfSale, UserBranchAccess
+from backend.app.authorization import grant_permission, has_permission
+from backend.app.security import hash_password
 
 Base.metadata.create_all(bind=engine)
 with SessionLocal() as db:
@@ -64,6 +66,16 @@ with SessionLocal() as db:
             granted_by_user_id=user.id, reason="Fixture E2E",
             created_at=datetime.now(timezone.utc),
         ))
+    owner = db.scalar(select(User).where(User.company_id == "tiger", User.username == "owner-e2e"))
+    if owner is None:
+        owner = User(
+            company_id="tiger", username="owner-e2e",
+            password_hash=hash_password("Owner-E2E-Password-2026!"), role="owner",
+        )
+        db.add(owner)
+        db.flush()
+    if not has_permission(user, db, "inventory.adjust"):
+        grant_permission(db, owner, user, "inventory.adjust", "Permissão de ajuste concedida para homologação E2E")
     db.commit()
 """
     subprocess.run([python, "-c", seed_code], cwd=ROOT, env=env, check=True)
