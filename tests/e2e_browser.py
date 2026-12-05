@@ -76,6 +76,26 @@ with SessionLocal() as db:
         db.flush()
     if not has_permission(user, db, "inventory.adjust"):
         grant_permission(db, owner, user, "inventory.adjust", "Permissão de ajuste concedida para homologação E2E")
+    operator = db.scalar(select(User).where(User.company_id == "tiger", User.username == "operator-e2e"))
+    if operator is None:
+        operator = User(
+            company_id="tiger", username="operator-e2e",
+            password_hash=hash_password("Operator-E2E-Password-2026!"), role="operator",
+        )
+        db.add(operator)
+        db.flush()
+    operator_access = db.scalar(select(UserBranchAccess).where(
+        UserBranchAccess.company_id == "tiger",
+        UserBranchAccess.user_id == operator.id,
+        UserBranchAccess.branch_id == branch.id,
+        UserBranchAccess.revoked_at.is_(None),
+    ))
+    if operator_access is None:
+        db.add(UserBranchAccess(
+            company_id="tiger", user_id=operator.id, branch_id=branch.id,
+            granted_by_user_id=user.id, reason="Acesso de operador no E2E",
+            created_at=datetime.now(timezone.utc),
+        ))
     db.commit()
 """
     subprocess.run([python, "-c", seed_code], cwd=ROOT, env=env, check=True)
@@ -213,6 +233,30 @@ def main():
                 page.get_by_role("button", name="Fechar caixa").click()
                 page.get_by_text("Fechamento registrado.").wait_for()
                 page.get_by_text("Fechamento do caixa #1").wait_for()
+
+                page.get_by_role("button", name="Sair").click()
+                page.get_by_label("Empresa / Código").fill("tiger")
+                page.get_by_label("Usuário").fill("operator-e2e")
+                page.get_by_label("Senha").fill("Operator-E2E-Password-2026!")
+                page.get_by_role("button", name="Entrar").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="01 · Matriz")
+                page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                page.locator("#app-panel").wait_for(state="visible")
+                page.locator('nav button[data-tab="products"]').wait_for(state="visible")
+                page.locator('nav button[data-tab="stock"]').wait_for(state="visible")
+                page.locator('nav button[data-tab="pos"]').wait_for(state="visible")
+                page.locator('nav button[data-tab="sales"]').wait_for(state="visible")
+                for tab in ("suppliers", "purchases", "discounts", "payables"):
+                    assert not page.locator(f'nav button[data-tab="{tab}"]').is_visible()
+                assert not page.locator("#product-form").is_visible()
+                assert not page.locator("#stock-form").is_visible()
+                assert not page.locator("#supplier-form").is_visible()
+                assert not page.locator("#purchase-form").is_visible()
+                assert not page.locator("#discount-limit-form").is_visible()
+                assert not page.locator("#payable-form").is_visible()
+                assert not page.locator("#cash-close-reason").is_visible()
                 browser.close()
         finally:
             server.terminate()
