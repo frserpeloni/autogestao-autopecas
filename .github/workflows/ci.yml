@@ -4,7 +4,7 @@ on:
   push:
     branches: [develop]
   pull_request:
-    branches: [develop, feature/authorization-foundation-20261205, feature/company-branch-pos-context-20261205-v2]
+    branches: [develop, feature/authorization-foundation-20261205, feature/company-branch-pos-context-20261205-v2, feature/operational-context-session-20261205]
   workflow_dispatch:
 
 permissions:
@@ -125,7 +125,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install application dependencies
