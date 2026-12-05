@@ -126,6 +126,8 @@ def main():
                     page.get_by_role("button", name="Salvar alterações").click()
                 update_response = update_response_info.value
                 update_request = json.loads(update_response.request.post_data)
+                print("Diagnóstico dos campos antes do envio:", page.locator("#purchase-items").evaluate("(root) => ({rows: root.querySelectorAll('.purchase-item-row').length, quantities: Array.from(root.querySelectorAll('.purchase-quantity')).map(input => input.value), costs: Array.from(root.querySelectorAll('.purchase-unit-cost')).map(input => input.value), globalRows: document.querySelectorAll('.purchase-item-row').length, globalQuantities: Array.from(document.querySelectorAll('.purchase-quantity')).map(input => input.value)})"))
+                print("Payload recebido pelo navegador:", update_request)
                 assert update_request["items"][0]["quantity"] == "6", update_request
                 assert update_response.ok, update_response.text()
                 updated_payload = update_response.json()
