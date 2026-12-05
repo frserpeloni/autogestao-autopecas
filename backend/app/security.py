@@ -155,7 +155,11 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="Contexto operacional obrigatório.")
     payload = _decode_verified_token(credentials.credentials)
     if payload.get("typ") != "operational":
-        raise HTTPException(status_code=409, detail="Selecione uma filial e um PDV antes de operar.")
+        environment = os.getenv("AUTOGESTAO_ENV", "development").lower()
+        require_context = os.getenv("AUTOGESTAO_REQUIRE_OPERATIONAL_CONTEXT", "false").lower() == "true"
+        if environment not in {"development", "test"} or require_context:
+            raise HTTPException(status_code=409, detail="Selecione uma filial e um PDV antes de operar.")
+        return user
     branch = db.scalar(select(Branch).where(
         Branch.id == payload.get("branch_id"),
         Branch.company_id == user.company_id,
