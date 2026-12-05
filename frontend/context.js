@@ -127,9 +127,9 @@
       localStorage.setItem("autogestao_token", state.token);
       localStorage.setItem("autogestao_context", JSON.stringify({ branch_id: branchId, pos_id: posId }));
       await applyPermissionVisibility();
-      await originalRefresh();
       showApp(true);
       contextPanel.classList.add("hidden");
+      await originalRefresh();
       contextLabel.textContent = "Empresa: " + result.context.company_id + " | Filial: " + result.context.branch_name + " | PDV: " + result.context.pos_name;
       notice("Contexto operacional selecionado.");
     } catch (error) {
