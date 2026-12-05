@@ -155,6 +155,10 @@ class PurchaseUpdate(PurchaseCreate):
 class CashRegisterOpen(BaseModel):
     opening_float: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
 
+
+class CashRegisterClose(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
 class CashMovementCreate(BaseModel):
     movement_type: Literal["SANGRIA", "SUPRIMENTO"]
     amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)

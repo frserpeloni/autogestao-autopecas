@@ -196,6 +196,11 @@ def main():
                 page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
                 page.get_by_role("button", name="Estoque").click()
                 page.get_by_text("Saldo: 11.000 UN").wait_for()
+                page.get_by_role("button", name="Frente de caixa").click()
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Fechar caixa").click()
+                page.get_by_text("Fechamento registrado.").wait_for()
+                page.get_by_text("Fechamento do caixa #1").wait_for()
                 browser.close()
         finally:
             server.terminate()

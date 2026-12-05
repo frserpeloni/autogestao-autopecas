@@ -176,6 +176,7 @@ class CashRegister(Base):
     opening_float: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
     opened_by: Mapped[str] = mapped_column(String(80), nullable=False)
     closed_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    close_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
