@@ -33,7 +33,7 @@
   function renderPosOptions() {
     const branchId = Number(document.querySelector("#context-branch").value);
     const branch = availableContexts.find(item => item.branch.id === branchId);
-    const points = branch ? branch.points_of_sale : [];
+    const points = branch ? (branch.points_of_sale || []) : [];
     document.querySelector("#context-pos").innerHTML = points.map(point =>
       '<option value="' + point.id + '">' + esc(point.code + " · " + point.name) + "</option>"
     ).join("");
@@ -47,7 +47,7 @@
       '<option value="' + item.branch.id + '">' + esc(item.branch.code + " · " + item.branch.name) + "</option>"
     ).join("");
     renderPosOptions();
-    const hasPos = availableContexts.some(item => item.points_of_sale.length > 0);
+    const hasPos = availableContexts.some(item => (item.points_of_sale || []).length > 0);
     document.querySelector("#context-result").textContent = hasPos
       ? "Selecione a filial e o PDV para continuar."
       : "Nenhuma filial com PDV ativo está disponível para este usuário.";
