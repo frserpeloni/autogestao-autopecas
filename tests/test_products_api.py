@@ -589,6 +589,7 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(foreign.status_code, 200)
         self.assertFalse(any(row["id"] == item["id"] for row in foreign.json()))
 
+        from sqlalchemy import select
         from backend.app.database import SessionLocal
         from backend.app.models import User
         from backend.app.security import hash_password
