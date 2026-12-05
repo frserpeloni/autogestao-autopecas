@@ -207,11 +207,6 @@ def list_suppliers(user: User = Depends(get_current_user), db: Session = Depends
         Supplier.active.is_(True)
     ).order_by(Supplier.name)))
 
-def _require_purchase_manager(user: User):
-    if user.role not in {"owner", "admin"}:
-        raise HTTPException(status_code=403, detail="Acesso restrito a proprietário e administrador.")
-
-
 def _purchase_payload(purchase: Purchase, db: Session):
     items = list(db.scalars(select(PurchaseItem).where(
         PurchaseItem.company_id == purchase.company_id,
@@ -303,7 +298,7 @@ def _purchase_payload(purchase: Purchase, db: Session):
 
 @app.post("/api/purchases", response_model=PurchaseRead, status_code=201)
 def create_purchase(payload: PurchaseCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _require_purchase_manager(user)
+    require_permission(user, db, "purchase.create", target_type="purchase")
     supplier = db.scalar(select(Supplier).where(
         Supplier.id == payload.supplier_id,
         Supplier.company_id == user.company_id,
@@ -348,7 +343,7 @@ def create_purchase(payload: PurchaseCreate, user: User = Depends(get_current_us
 
 @app.get("/api/purchases", response_model=list[PurchaseRead])
 def list_purchases(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _require_purchase_manager(user)
+    require_permission(user, db, "purchase.read", target_type="purchase")
     purchases = list(db.scalars(select(Purchase).where(
         Purchase.company_id == user.company_id
     ).order_by(Purchase.id.desc())))
@@ -357,7 +352,7 @@ def list_purchases(user: User = Depends(get_current_user), db: Session = Depends
 
 @app.get("/api/purchases/{purchase_id}", response_model=PurchaseRead)
 def get_purchase(purchase_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _require_purchase_manager(user)
+    require_permission(user, db, "purchase.read", target_type="purchase", target_id=str(purchase_id))
     purchase = db.scalar(select(Purchase).where(
         Purchase.id == purchase_id,
         Purchase.company_id == user.company_id
@@ -373,7 +368,7 @@ def receive_purchase(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _require_purchase_manager(user)
+    require_permission(user, db, "purchase.receive", target_type="purchase", target_id=str(purchase_id))
     purchase = db.scalar(select(Purchase).where(
         Purchase.id == purchase_id,
         Purchase.company_id == user.company_id
@@ -560,7 +555,7 @@ def _purchase_audit_snapshot(purchase: Purchase, items: list[PurchaseItem]):
 
 @app.put("/api/purchases/{purchase_id}", response_model=PurchaseRead)
 def update_purchase(purchase_id: int, payload: PurchaseUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _require_purchase_manager(user)
+    require_permission(user, db, "purchase.update", target_type="purchase", target_id=str(purchase_id))
     # A troca condicional OPEN -> EDITING impede disputa com recebimento/cancelamento.
     claim = db.execute(
         update(Purchase)
@@ -623,7 +618,7 @@ def update_purchase(purchase_id: int, payload: PurchaseUpdate, user: User = Depe
 
 @app.delete("/api/purchases/{purchase_id}", status_code=200)
 def cancel_purchase(purchase_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _require_purchase_manager(user)
+    require_permission(user, db, "purchase.update", target_type="purchase", target_id=str(purchase_id))
     claim = db.execute(
         update(Purchase)
         .where(Purchase.id == purchase_id, Purchase.company_id == user.company_id, Purchase.status == "OPEN")
@@ -652,7 +647,7 @@ def cancel_purchase(purchase_id: int, user: User = Depends(get_current_user), db
 
 @app.get("/api/purchases/{purchase_id}/audit")
 def list_purchase_audit(purchase_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _require_purchase_manager(user)
+    require_permission(user, db, "purchase.read", target_type="purchase", target_id=str(purchase_id))
     purchase = db.scalar(select(Purchase).where(
         Purchase.id == purchase_id, Purchase.company_id == user.company_id
     ))
