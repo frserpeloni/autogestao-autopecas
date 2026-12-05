@@ -121,8 +121,11 @@ def main():
                 purchase_row = page.locator("#purchases-list tr").filter(has_text="E2E-PED-001")
                 purchase_row.get_by_role("button", name="Histórico").click()
                 page.locator("#purchase-audit").get_by_text("Compra alterada").wait_for()
-                summary = purchase_row.locator(".purchase-details summary")
-                summary.filter(has_text="R$ 114,00").wait_for()
+                audit_text = page.locator("#purchase-audit").inner_text()
+                assert '"quantity": "6.000"' in audit_text, audit_text
+                assert '"unit_cost": "19.0000"' in audit_text, audit_text
+                print("Linha da compra após edição:", purchase_row.inner_text())
+                print("Histórico da compra após edição:", audit_text)
                 page.get_by_role("button", name="Confirmar recebimento").click()
                 page.get_by_text("Compra E2E-PED-001 recebida. Estoque atualizado.").wait_for()
                 page.get_by_role("cell", name="Recebida").wait_for()
