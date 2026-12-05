@@ -93,7 +93,7 @@ $("#permission-grants-list").addEventListener("click",async event=>{
   }catch(error){notice(error.message,true)}
 });
 
-async function refresh(){if(hasPermission("product.read"))await loadProducts();if(hasPermission("supplier.manage"))await loadSuppliers();if(hasPermission("purchase.read"))await loadPurchases();if(hasPermission("permission.manage"))await loadPermissionUsers();renderPosOptions();if(hasPermission("cash.read.own_pos"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true)}
+async function refresh(){if(hasPermission("product.read"))await loadProducts();if(hasPermission("supplier.manage"))await loadSuppliers();if(hasPermission("purchase.read"))await loadPurchases();if(hasPermission("user.manage"))await loadPermissionUsers();renderPosOptions();if(hasPermission("cash.read.own_pos"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true)}
 $("#login-form").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/auth/login",{method:"POST",body:JSON.stringify(formData(e.target))});state.token=d.access_token;localStorage.setItem("autogestao_token",state.token);await refresh();notice("Acesso autorizado.")}catch(err){notice(err.message,true)}});
 $("#logout").onclick=()=>{state.token="";localStorage.removeItem("autogestao_token");showApp(false)};
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!=="tab-"+b.dataset.tab));notice("");if(b.dataset.tab==="discounts")loadDiscountLimits();if(b.dataset.tab==="sales")loadSales();if(b.dataset.tab==="payables")loadPayables()});
