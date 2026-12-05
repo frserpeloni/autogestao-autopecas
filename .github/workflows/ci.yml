@@ -4,7 +4,7 @@ on:
   push:
     branches: [develop]
   pull_request:
-    branches: [develop, feature/authorization-foundation-20261205, feature/company-branch-pos-context-20261205-v2]
+    branches: [develop, feature/authorization-foundation-20261205, feature/company-branch-pos-context-20261205-v2, feature/operational-context-session-20261205]
   workflow_dispatch:
 
 permissions:
@@ -54,7 +54,9 @@ jobs:
           .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt
       - name: Validate frontend JavaScript
         shell: pwsh
-        run: node --check frontend/app.js
+        run: |
+          node --check frontend/app.js
+          node --check frontend/context.js
       - name: Compile Python sources
         shell: pwsh
         run: |
