@@ -70,8 +70,7 @@
       localStorage.setItem("autogestao_context", JSON.stringify({ branch_id: branchId, pos_id: posId }));
       contextPanel.classList.add("hidden");
       await originalRefresh();
-      const context = result.context;
-      contextLabel.textContent = "Empresa: " + context.company_id + " | Filial: " + context.branch_name + " | PDV: " + context.pos_name;
+      contextLabel.textContent = "Empresa: " + result.context.company_id + " | Filial: " + result.context.branch_name + " | PDV: " + result.context.pos_name;
       notice("Contexto operacional selecionado.");
     } catch (error) {
       document.querySelector("#context-result").textContent = error.message;
@@ -92,10 +91,7 @@
     if (payload.typ === "operational") {
       await originalRefresh();
       const saved = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
-      const branch = availableContexts.find(item => item.branch.id === saved.branch_id);
-      contextLabel.textContent = "Sessão operacional ativa" +
-        (branch ? " | Filial: " + branch.branch.name : "") +
-        " | PDV #" + (saved.pos_id || payload.pos_id);
+      contextLabel.textContent = "Sessão operacional ativa | PDV #" + (saved.pos_id || payload.pos_id);
       contextPanel.classList.add("hidden");
       return;
     }
@@ -134,4 +130,17 @@
   }
 
   window.setInterval(renewContextIfNeeded, 30000);
+
+  const startupToken = window.__autogestaoStartupToken || "";
+  if (startupToken) {
+    state.token = startupToken;
+    localStorage.setItem("autogestao_token", startupToken);
+    delete window.__autogestaoStartupToken;
+    refresh().catch(error => {
+      notice(error.message, true);
+      state.token = "";
+      localStorage.removeItem("autogestao_token");
+      showApp(false);
+    });
+  }
 })();
