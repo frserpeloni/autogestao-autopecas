@@ -11,10 +11,12 @@ from backend.app.database import Base, engine, get_db
 from backend.app.models import CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, Sale, SaleItem, SalePayment, Supplier, User, VehicleApplication
 from backend.app.schemas import CashMovementCreate, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import bearer, get_current_user, issue_token, revoke_session, verify_password
-from backend.app.finance import router as finance_router\nfrom backend.app.organization import router as organization_router
+from backend.app.finance import router as finance_router
+from backend.app.organization import router as organization_router
 
 app = FastAPI(title="SERMAX AUTOGESTÃO API", version="0.3.0")
-app.include_router(finance_router)\napp.include_router(organization_router)
+app.include_router(finance_router)
+app.include_router(organization_router)
 
 @app.on_event("startup")
 def create_development_tables():
