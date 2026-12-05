@@ -117,6 +117,7 @@ def main():
                 purchase_row.get_by_role("button", name="Editar").click()
                 quantity_input = page.locator("#purchase-items .purchase-quantity")
                 quantity_input.fill("6")
+                print("Diagnóstico após fill da quantidade:", page.evaluate("""() => { const input = document.querySelector("#purchase-items .purchase-quantity"); return {value: input?.value, outerHTML: input?.outerHTML, disabled: input?.disabled, readOnly: input?.readOnly, active: document.activeElement === input, rows: document.querySelectorAll("#purchase-items .purchase-item-row").length}; }"""))
                 assert quantity_input.input_value() == "6", quantity_input.input_value()
                 page.locator("#purchase-items .purchase-unit-cost").fill("19")
                 print("Quantidade após preencher custo:", quantity_input.input_value())
