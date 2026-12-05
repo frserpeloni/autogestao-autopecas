@@ -76,8 +76,12 @@ def list_branches(user: User = Depends(get_current_user), db: Session = Depends(
 def create_branch(payload: BranchInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _require_owner(user)
     company = db.get(Company, user.company_id)
-    if company is None or not company.active:
-        raise HTTPException(status_code=409, detail="Empresa inexistente ou inativa.")
+    if company is None:
+        company = Company(id=user.company_id, display_name=user.company_id, active=True)
+        db.add(company)
+        db.flush()
+    elif not company.active:
+        raise HTTPException(status_code=409, detail="Empresa inativa.")
     branch = Branch(company_id=user.company_id, code=payload.code.strip(), name=payload.name.strip())
     if not branch.code or not branch.name:
         raise HTTPException(status_code=422, detail="Código e nome são obrigatórios.")
