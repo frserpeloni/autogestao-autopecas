@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
 from backend.app.models import Branch, CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, PurchaseReceipt, PurchaseReceiptItem, Sale, SaleItem, SalePayment, Supplier, User, UserBranchAccess, VehicleApplication
-from backend.app.schemas import CashMovementCreate, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseReceiveCreate, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.schemas import CashMovementCreate, CashRegisterClose, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseReceiveCreate, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import bearer, get_authenticated_user, get_current_user, issue_token, revoke_session, verify_password
 from backend.app.finance import router as finance_router
 from backend.app.organization import router as organization_router
@@ -792,18 +792,42 @@ def create_cash_movement(register_id: int, payload: CashMovementCreate, user: Us
 
 
 @app.post("/api/cash-registers/{register_id}/close")
-def close_cash_register(register_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def close_cash_register(
+    register_id: int,
+    payload: CashRegisterClose | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    register = db.scalar(select(CashRegister).where(
+        CashRegister.id == register_id,
+        *_cash_register_scope(user),
+    ))
+    if register is None:
+        raise HTTPException(status_code=404, detail="Caixa não encontrado neste PDV.")
+    if register.status != "OPEN":
+        raise HTTPException(status_code=409, detail="Caixa já fechado ou em processo de fechamento.")
+
+    reason = payload.reason.strip() if payload and payload.reason else ""
+    if user.role == "operator":
+        if register.opened_by != user.username:
+            raise HTTPException(status_code=403, detail="Operador só pode fechar o próprio caixa.")
+    elif user.role in {"owner", "admin"}:
+        if register.opened_by != user.username and not reason:
+            raise HTTPException(status_code=422, detail="Informe a justificativa para fechar o caixa de outro funcionário.")
+    else:
+        raise HTTPException(status_code=403, detail="Perfil sem permissão para fechar caixa.")
+
     claim = db.execute(update(CashRegister).where(
-        CashRegister.id == register_id, CashRegister.company_id == user.company_id,
+        CashRegister.id == register_id,
+        CashRegister.company_id == user.company_id,
         CashRegister.status == "OPEN",
-        *_cash_register_scope(user)
+        *_cash_register_scope(user),
     ).values(status="CLOSING").execution_options(synchronize_session=False))
     if claim.rowcount != 1:
         db.rollback()
         raise HTTPException(status_code=409, detail="Caixa já fechado ou em processo de fechamento.")
-    register = db.scalar(select(CashRegister).where(
-        CashRegister.id == register_id, *_cash_register_scope(user)
-    ))
+    register.status = "CLOSING"
+
     sales = list(db.scalars(select(Sale).where(
         Sale.company_id == user.company_id, Sale.register_id == register.id, Sale.status == "COMPLETED"
     )))
@@ -827,12 +851,14 @@ def close_cash_register(register_id: int, user: User = Depends(get_current_user)
     expected = (register.opening_float + cash_paid + supplies - withdrawals).quantize(Decimal("0.01"))
     register.status = "CLOSED"
     register.closed_by = user.username
+    register.close_reason = reason or None
     register.closed_at = datetime.now(timezone.utc)
     db.commit()
     return {"id": register.id, "status": "CLOSED", "expected_cash": str(expected),
             "cash_sales": str(cash_paid), "pix_sales": str(pix_paid), "card_sales": str(card_paid),
             "supplies": str(supplies), "withdrawals": str(withdrawals),
-            "closed_by": user.username, "closed_at": register.closed_at}
+            "closed_by": user.username, "close_reason": register.close_reason,
+            "closed_at": register.closed_at}
 
 
 @app.post("/api/sales", status_code=201)
