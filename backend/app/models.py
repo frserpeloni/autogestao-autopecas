@@ -79,7 +79,10 @@ class Supplier(Base):
 
 class Purchase(Base):
     __tablename__ = "purchases"
-    __table_args__ = (UniqueConstraint("company_id", "number", name="uq_purchases_company_number"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", "number", name="uq_purchases_company_number"),
+        UniqueConstraint("company_id", "id", name="uq_purchases_company_id"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     supplier_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
@@ -93,6 +96,9 @@ class Purchase(Base):
 
 class PurchaseItem(Base):
     __tablename__ = "purchase_items"
+    __table_args__ = (
+        UniqueConstraint("company_id", "purchase_id", "id", name="uq_purchase_items_company_purchase_id"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     purchase_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
@@ -111,6 +117,44 @@ class PurchaseAudit(Base):
     before_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     after_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class PurchaseReceipt(Base):
+    __tablename__ = "purchase_receipts"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", "purchase_id", name="uq_purchase_receipts_company_id_purchase"),
+        ForeignKeyConstraint(["company_id", "purchase_id"], ["purchases.company_id", "purchases.id"], name="fk_purchase_receipts_purchase"),
+        ForeignKeyConstraint(["company_id", "branch_id", "pos_id"], ["point_of_sales.company_id", "point_of_sales.branch_id", "point_of_sales.id"], name="fk_purchase_receipts_operational_pos"),
+        CheckConstraint("(branch_id IS NULL AND pos_id IS NULL) OR (branch_id IS NOT NULL AND pos_id IS NOT NULL)", name="ck_purchase_receipts_operational_scope"),
+        Index("ix_purchase_receipts_company_purchase", "company_id", "purchase_id"),
+        Index("ix_purchase_receipts_company_branch_pos", "company_id", "branch_id", "pos_id"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    purchase_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    branch_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    pos_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    received_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class PurchaseReceiptItem(Base):
+    __tablename__ = "purchase_receipt_items"
+    __table_args__ = (
+        UniqueConstraint("company_id", "receipt_id", "purchase_item_id", name="uq_purchase_receipt_items_line"),
+        ForeignKeyConstraint(["company_id", "receipt_id", "purchase_id"], ["purchase_receipts.company_id", "purchase_receipts.id", "purchase_receipts.purchase_id"], name="fk_purchase_receipt_items_receipt"),
+        ForeignKeyConstraint(["company_id", "purchase_id", "purchase_item_id"], ["purchase_items.company_id", "purchase_items.purchase_id", "purchase_items.id"], name="fk_purchase_receipt_items_purchase_item"),
+        CheckConstraint("quantity > 0", name="ck_purchase_receipt_items_quantity_positive"),
+        Index("ix_purchase_receipt_items_company_purchase", "company_id", "purchase_id"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    receipt_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    purchase_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    purchase_item_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    quantity: Mapped[float] = mapped_column(Numeric(14, 3), nullable=False)
+    unit_cost: Mapped[float] = mapped_column(Numeric(14, 4), nullable=False)
 
 
 class CashRegister(Base):
