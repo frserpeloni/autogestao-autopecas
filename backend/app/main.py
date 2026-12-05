@@ -18,7 +18,17 @@ app.include_router(finance_router)
 
 @app.on_event("startup")
 def create_development_tables():
-    if os.getenv("AUTOGESTAO_AUTO_CREATE_SCHEMA", "true").lower() == "true":
+    environment = os.getenv("AUTOGESTAO_ENV", "development").lower()
+    auto_create = os.getenv("AUTOGESTAO_AUTO_CREATE_SCHEMA")
+
+    if environment != "development":
+        if auto_create and auto_create.lower() == "true":
+            raise RuntimeError(
+                "AUTOGESTAO_AUTO_CREATE_SCHEMA não é permitido fora do ambiente development."
+            )
+        return
+
+    if auto_create is None or auto_create.lower() == "true":
         Base.metadata.create_all(bind=engine)
 
 @app.get("/health")
