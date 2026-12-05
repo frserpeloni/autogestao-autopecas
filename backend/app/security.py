@@ -148,9 +148,9 @@ def get_authenticated_user(
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-    user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ) -> User:
+    user = get_authenticated_user(credentials, db)
     if credentials is None:
         raise HTTPException(status_code=401, detail="Contexto operacional obrigatório.")
     payload = _decode_verified_token(credentials.credentials)
