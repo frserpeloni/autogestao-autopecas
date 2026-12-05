@@ -126,7 +126,7 @@ $("#cash-open").addEventListener("click",async()=>{
 $("#cash-close").addEventListener("click",async()=>{
  if(!state.registerId)return;
  if(!window.confirm("Fechar o caixa agora?"))return;
- try{const r=await api("/api/cash-registers/"+state.registerId+"/close",{method:"POST"});state.registerId=null;await refreshCashRegister();$("#pos-result").textContent="Fechamento do caixa #"+r.id+" | Dinheiro em vendas: "+money(r.cash_sales)+" | PIX: "+money(r.pix_sales)+" | Cartões: "+money(r.card_sales)+" | Suprimentos: "+money(r.supplies)+" | Sangrias: "+money(r.withdrawals)+" | Dinheiro esperado no caixa: "+money(r.expected_cash);notice("Fechamento registrado.");}
+ try{const reason=$("#cash-close-reason").value.trim();const r=await api("/api/cash-registers/"+state.registerId+"/close",{method:"POST",body:JSON.stringify(reason?{reason}:{})});state.registerId=null;$("#cash-close-reason").value="";await refreshCashRegister();$("#pos-result").textContent="Fechamento do caixa #"+r.id+" | Dinheiro em vendas: "+money(r.cash_sales)+" | PIX: "+money(r.pix_sales)+" | Cartões: "+money(r.card_sales)+" | Suprimentos: "+money(r.supplies)+" | Sangrias: "+money(r.withdrawals)+" | Dinheiro esperado no caixa: "+money(r.expected_cash)+(r.close_reason?" | Justificativa: "+r.close_reason:"");notice("Fechamento registrado.");}
  catch(err){notice(err.message,true)}
 });
 $("#pos-add-form").addEventListener("submit",e=>{
