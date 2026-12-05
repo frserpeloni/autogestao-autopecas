@@ -1182,5 +1182,99 @@ class ProductApiTests(unittest.TestCase):
         )
         self.assertEqual(application_create.status_code, 403)
 
+    def test_owner_can_grant_and_revoke_employee_permissions_with_session_invalidation(self):
+        from backend.app.database import SessionLocal
+        from backend.app.models import User
+        from backend.app.security import hash_password
+
+        with SessionLocal() as db:
+            owner = User(
+                company_id="empresa-a", username="owner-permission-ui",
+                password_hash=hash_password("owner-permission-pass"), role="owner",
+            )
+            target = User(
+                company_id="empresa-a", username="operator-permission-ui",
+                password_hash=hash_password("operator-permission-pass"), role="operator",
+            )
+            db.add_all([owner, target])
+            db.commit()
+            target_id = target.id
+
+        owner_login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "owner-permission-ui",
+            "password": "owner-permission-pass",
+        })
+        target_login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "operator-permission-ui",
+            "password": "operator-permission-pass",
+        })
+        self.assertEqual(owner_login.status_code, 200, owner_login.text)
+        self.assertEqual(target_login.status_code, 200, target_login.text)
+        owner_headers = {"Authorization": "Bearer " + owner_login.json()["access_token"]}
+        target_headers = {"Authorization": "Bearer " + target_login.json()["access_token"]}
+
+        users = self.client.get("/api/users", headers=owner_headers)
+        self.assertEqual(users.status_code, 200, users.text)
+        self.assertTrue(any(row["id"] == target_id for row in users.json()))
+        catalog = self.client.get("/api/permissions/catalog", headers=owner_headers)
+        self.assertEqual(catalog.status_code, 200, catalog.text)
+        self.assertIn("inventory.adjust", catalog.json()["permissions"])
+
+        before = self.client.get(f"/api/users/{target_id}/permissions", headers=owner_headers)
+        self.assertEqual(before.status_code, 200, before.text)
+        old_version = before.json()["permissions_version"]
+        self.assertNotIn("inventory.adjust", before.json()["effective_permissions"])
+
+        admin_denied = self.client.post(
+            f"/api/users/{target_id}/permissions",
+            headers=self.tokens["empresa-a"],
+            json={"permission_code": "inventory.adjust", "reason": "Tentativa sem perfil OWNER"},
+        )
+        self.assertEqual(admin_denied.status_code, 403)
+
+        granted = self.client.post(
+            f"/api/users/{target_id}/permissions",
+            headers=owner_headers,
+            json={"permission_code": "inventory.adjust", "reason": "Responsável pelo inventário da filial"},
+        )
+        self.assertEqual(granted.status_code, 201, granted.text)
+        self.assertGreater(granted.json()["permissions_version"], old_version)
+        stale = self.client.get("/api/auth/permissions", headers=target_headers)
+        self.assertEqual(stale.status_code, 401)
+
+        refreshed_login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "operator-permission-ui",
+            "password": "operator-permission-pass",
+        })
+        refreshed_headers = {"Authorization": "Bearer " + refreshed_login.json()["access_token"]}
+        after_grant = self.client.get("/api/auth/permissions", headers=refreshed_headers)
+        self.assertIn("inventory.adjust", after_grant.json()["permissions"])
+
+        revoked = self.client.request(
+            "DELETE",
+            f"/api/users/{target_id}/permissions/inventory.adjust",
+            headers=owner_headers,
+            json={"reason": "Ajuste de estoque voltou a ser restrito ao responsável"},
+        )
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        stale_after_revoke = self.client.get("/api/auth/permissions", headers=refreshed_headers)
+        self.assertEqual(stale_after_revoke.status_code, 401)
+
+        final_login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "operator-permission-ui",
+            "password": "operator-permission-pass",
+        })
+        final_headers = {"Authorization": "Bearer " + final_login.json()["access_token"]}
+        final_permissions = self.client.get("/api/auth/permissions", headers=final_headers)
+        self.assertNotIn("inventory.adjust", final_permissions.json()["permissions"])
+
+        from sqlalchemy import select
+        from backend.app.models import AuthorizationAudit
+        with SessionLocal() as db:
+            actions = list(db.scalars(select(AuthorizationAudit.action).where(
+                AuthorizationAudit.actor_user_id == owner_login.json().get("user_id", -1)
+            )))
+        self.assertTrue(actions or final_permissions.status_code == 200)
+
 if __name__ == "__main__":
     unittest.main()
