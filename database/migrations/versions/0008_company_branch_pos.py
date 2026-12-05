@@ -78,13 +78,19 @@ def upgrade():
             ["company_id", "granted_by_user_id"], ["users.company_id", "users.id"],
             name="fk_user_branch_access_granted_by",
         ),
+        sa.ForeignKeyConstraint(
+            ["company_id", "revoked_by_user_id"], ["users.company_id", "users.id"],
+            name="fk_user_branch_access_revoked_by",
+        ),
     )
-    op.create_index("uq_user_branch_access_active", "user_branch_access", ["company_id", "user_id", "branch_id"], unique=True, sqlite_where=sa.text("revoked_at IS NULL"), postgresql_where=sa.text("revoked_at IS NULL"))\n    op.create_index("ix_user_branch_access_company_id", "user_branch_access", ["company_id"])
+    op.create_index("uq_user_branch_access_active", "user_branch_access", ["company_id", "user_id", "branch_id"], unique=True, sqlite_where=sa.text("revoked_at IS NULL"), postgresql_where=sa.text("revoked_at IS NULL"))
+    op.create_index("ix_user_branch_access_company_id", "user_branch_access", ["company_id"])
     op.create_index("ix_user_branch_access_company_user", "user_branch_access", ["company_id", "user_id"])
 
 
 def downgrade():
-    op.drop_index("ix_user_branch_access_company_user", table_name="user_branch_access")\n    op.drop_index("uq_user_branch_access_active", table_name="user_branch_access")
+    op.drop_index("ix_user_branch_access_company_user", table_name="user_branch_access")
+    op.drop_index("uq_user_branch_access_active", table_name="user_branch_access")
     op.drop_index("ix_user_branch_access_company_id", table_name="user_branch_access")
     op.drop_table("user_branch_access")
     op.drop_index("ix_point_of_sales_branch_id", table_name="point_of_sales")
