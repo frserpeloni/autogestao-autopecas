@@ -149,6 +149,14 @@ def main():
                     "event": "requestfailed", "method": request.method,
                     "url": request.url, "failure": request.failure
                 }) if "/api/" in request.url else None)
+                page.on("request", lambda request: api_events.append({
+                    "event": "cash_request", "method": request.method,
+                    "url": request.url, "post_data": request.post_data
+                }) if "/api/cash-registers/" in request.url else None)
+                page.on("response", lambda response: api_events.append({
+                    "event": "cash_response", "status": response.status,
+                    "url": response.url, "body": response.text()
+                }) if "/api/cash-registers/" in response.url else None)
                 page.goto(BASE_URL, wait_until="networkidle")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
@@ -248,8 +256,25 @@ def main():
                 page.get_by_role("button", name="Frente de caixa").click()
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button", name="Fechar caixa").click()
-                page.get_by_text("Fechamento registrado.").wait_for()
-                page.get_by_text("Fechamento do caixa #1").wait_for()
+                try:
+                    page.get_by_text("Fechamento registrado.").wait_for(timeout=10000)
+                    page.get_by_text("Fechamento do caixa #1").wait_for(timeout=10000)
+                except Exception as error:
+                    notice_error = page.locator("#notice").inner_text()
+                    result_text = page.locator("#pos-result").inner_text()
+                    server.terminate()
+                    try:
+                        server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+                        server.wait(timeout=5)
+                    server_output = server.stdout.read() if server.stdout else ""
+                    raise AssertionError(
+                        "Falha no fechamento do caixa. "
+                        f"aviso={notice_error!r}; resultado={result_text!r}; "
+                        f"eventos_caixa={api_events!r}; erros_javascript={page_errors!r}; "
+                        f"log_servidor={server_output[-16000:]!r}"
+                    ) from error
 
                 page.get_by_role("button", name="Sair").click()
                 page.get_by_label("Empresa / Código").fill("tiger")
