@@ -365,7 +365,23 @@ def main():
 
                 logout_token = page.evaluate("localStorage.getItem('autogestao_token')")
                 page.get_by_role("button", name="Sair").click()
-                page.locator("#login-panel").wait_for(state="visible")
+                try:
+                    page.locator("#login-panel").wait_for(state="visible", timeout=10000)
+                except Exception as error:
+                    logout_diagnostics = page.evaluate("""() => ({
+                        login_class: document.querySelector('#login-panel')?.className,
+                        app_class: document.querySelector('#app-panel')?.className,
+                        context_class: document.querySelector('#context-panel')?.className,
+                        logout_class: document.querySelector('#logout')?.className,
+                        token: localStorage.getItem('autogestao_token'),
+                        context: localStorage.getItem('autogestao_context'),
+                        notice: document.querySelector('#notice')?.innerText,
+                        active_context: document.querySelector('#active-context')?.innerText
+                    })""")
+                    raise AssertionError(
+                        "Logout não exibiu o painel de login. "
+                        f"diagnostico={logout_diagnostics!r}; erros_javascript={page_errors!r}"
+                    ) from error
                 revoked_status = page.evaluate(
                     """async token => {
                       const response = await fetch('/api/auth/permissions', {
