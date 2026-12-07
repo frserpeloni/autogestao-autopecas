@@ -323,7 +323,32 @@ def main():
                 page.locator("#context-branch").select_option(label="02 · Filial 2")
                 page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
                 page.get_by_role("button", name="Entrar no PDV").click()
-                page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for()
+                try:
+                    page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for(timeout=15000)
+                except Exception as error:
+                    context_diagnostics = {
+                        "context_result": page.locator("#context-result").inner_text(),
+                        "notice": page.locator("#notice").inner_text(),
+                        "active_context": page.locator("#active-context").inner_text(),
+                        "branch_options": page.locator("#context-branch").locator("option").all_text_contents(),
+                        "selected_branch": page.locator("#context-branch").input_value(),
+                        "pos_options": page.locator("#context-pos").locator("option").all_text_contents(),
+                        "selected_pos": page.locator("#context-pos").input_value(),
+                        "local_context": page.evaluate("localStorage.getItem('autogestao_context')"),
+                        "page_errors": page_errors,
+                    }
+                    server.terminate()
+                    try:
+                        server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+                        server.wait(timeout=5)
+                    server_output = server.stdout.read() if server.stdout else ""
+                    raise AssertionError(
+                        "Falha ao confirmar a nova sessão operacional. "
+                        f"diagnostico={context_diagnostics!r}; "
+                        f"log_servidor={server_output[-20000:]!r}"
+                    ) from error
                 context_revoked_status = page.evaluate(
                     """async token => {
                       const response = await fetch('/api/auth/permissions', {
