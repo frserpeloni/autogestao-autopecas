@@ -1,4 +1,4 @@
-const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,receivingPurchaseId:null,receivingIdempotencyKey:null,registerId:null,posCart:[],sales:[],payables:[]};
+const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,receivingPurchaseId:null,receivingIdempotencyKey:null,registerId:null,posCart:[],sales:[],payables:[],permissionUsers:[],permissionCatalog:[],selectedPermissionUserId:null};
 const $=s=>document.querySelector(s);
 const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.__autogestaoPermissions.includes(code);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
@@ -21,7 +21,79 @@ function openPurchaseReceiptForm(p){state.receivingPurchaseId=p.id;state.receivi
 function closePurchaseReceiptForm(){$("#purchase-receive-panel").classList.add("hidden");state.receivingPurchaseId=null;state.receivingIdempotencyKey=null;}
 $("#purchase-receive-cancel").addEventListener("click",closePurchaseReceiptForm);
 $("#purchase-receive-form").addEventListener("submit",async e=>{e.preventDefault();if(!state.receivingPurchaseId)return;try{const items=[...document.querySelectorAll(".purchase-receive-row")].map(row=>({purchase_item_id:Number(row.dataset.purchaseItemId),quantity:row.querySelector(".purchase-receive-quantity").value})).filter(item=>Number(item.quantity)>0);if(!items.length)throw new Error("Informe ao menos uma quantidade para receber.");const notes=$("#purchase-receive-notes").value.trim();const p=await api("/api/purchases/"+state.receivingPurchaseId+"/receive",{method:"POST",body:JSON.stringify({items,notes:notes||null,idempotency_key:state.receivingIdempotencyKey})});$("#purchase-result").textContent=p.status==="RECEIVED"?"Compra "+p.number+" totalmente recebida.":"Recebimento parcial da compra "+p.number+" registrado. Saldo pendente atualizado.";closePurchaseReceiptForm();await loadPurchases();notice("Recebimento registrado na filial e no PDV ativos.");}catch(err){notice(err.message,true)}});
-async function refresh(){if(hasPermission("product.read"))await loadProducts();if(hasPermission("supplier.manage"))await loadSuppliers();if(hasPermission("purchase.read"))await loadPurchases();renderPosOptions();if(hasPermission("cash.read.own_pos"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true)}
+async function loadPermissionUsers(){
+  const [users,catalog]=await Promise.all([
+    api("/api/users"),
+    api("/api/permissions/catalog")
+  ]);
+  state.permissionUsers=users;
+  state.permissionCatalog=catalog.permissions||[];
+  $("#user-permission-target").innerHTML=users.map(u=>'<option value="'+u.id+'">'+esc(u.username)+' · '+esc(u.role)+'</option>').join("");
+  if(!users.length){
+    state.selectedPermissionUserId=null;
+    $("#user-permission-summary").textContent="Nenhum funcionário cadastrado.";
+    $("#permission-grants-list").textContent="";
+    $("#permission-effective-list").textContent="";
+    return;
+  }
+  const selected=users.find(u=>String(u.id)===String(state.selectedPermissionUserId))||users[0];
+  state.selectedPermissionUserId=selected.id;
+  $("#user-permission-target").value=String(selected.id);
+  await loadUserPermissions(selected.id);
+}
+
+async function loadUserPermissions(userId){
+  const data=await api("/api/users/"+userId+"/permissions");
+  state.selectedPermissionUserId=userId;
+  $("#user-permission-summary").textContent="Funcionário: "+data.username+" | Perfil: "+data.role+" | Versão de permissões: "+data.permissions_version;
+  const active=new Set(data.effective_permissions||[]);
+  $("#permission-code").innerHTML=state.permissionCatalog
+    .filter(code=>!active.has(code))
+    .map(code=>'<option value="'+esc(code)+'">'+esc(code)+'</option>').join("");
+  const ownerTarget=data.role==="owner";
+  $("#permission-grant-form").classList.toggle("hidden",ownerTarget);
+  $("#permission-grants-list").innerHTML=ownerTarget
+    ? "O perfil OWNER já possui todas as permissões."
+    : (data.grants||[]).map(grant=>'<div class="result"><strong>'+esc(grant.permission_code)+'</strong><p>'+esc(grant.reason||"")+'</p><small>Concedida em '+new Date(grant.granted_at).toLocaleString("pt-BR")+'</small> <button type="button" class="secondary" data-permission-revoke="'+esc(grant.permission_code)+'">Revogar</button></div>').join("")||"Nenhuma permissão adicional ativa.";
+  $("#permission-effective-list").textContent=(data.effective_permissions||[]).join(" · ");
+}
+
+$("#user-permission-target").addEventListener("change",async()=>{
+  try{await loadUserPermissions(Number($("#user-permission-target").value))}
+  catch(error){notice(error.message,true)}
+});
+
+$("#permission-grant-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  try{
+    const userId=Number($("#user-permission-target").value);
+    const permissionCode=$("#permission-code").value;
+    const reason=$("#permission-reason").value.trim();
+    await api("/api/users/"+userId+"/permissions",{method:"POST",body:JSON.stringify({permission_code:permissionCode,reason})});
+    $("#permission-reason").value="";
+    await loadUserPermissions(userId);
+    notice("Permissão concedida. As sessões anteriores do funcionário foram invalidadas.");
+  }catch(error){notice(error.message,true)}
+});
+
+$("#permission-grants-list").addEventListener("click",async event=>{
+  const button=event.target.closest("[data-permission-revoke]");
+  if(!button)return;
+  const userId=Number($("#user-permission-target").value);
+  const permissionCode=button.dataset.permissionRevoke;
+  const reason=$("#permission-reason").value.trim();
+  if(reason.length<3){notice("Informe uma justificativa com pelo menos 3 caracteres para revogar.",true);return}
+  try{
+    await api("/api/users/"+userId+"/permissions/"+encodeURIComponent(permissionCode),{
+      method:"DELETE",body:JSON.stringify({reason})
+    });
+    $("#permission-reason").value="";
+    await loadUserPermissions(userId);
+    notice("Permissão revogada. As sessões anteriores do funcionário foram invalidadas.");
+  }catch(error){notice(error.message,true)}
+});
+
+async function refresh(){if(hasPermission("product.read"))await loadProducts();if(hasPermission("supplier.manage"))await loadSuppliers();if(hasPermission("purchase.read"))await loadPurchases();if(hasPermission("user.manage"))await loadPermissionUsers();renderPosOptions();if(hasPermission("cash.read.own_pos"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true)}
 $("#login-form").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/auth/login",{method:"POST",body:JSON.stringify(formData(e.target))});state.token=d.access_token;localStorage.setItem("autogestao_token",state.token);await refresh();notice("Acesso autorizado.")}catch(err){notice(err.message,true)}});
 $("#logout").onclick=()=>{state.token="";localStorage.removeItem("autogestao_token");showApp(false)};
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!=="tab-"+b.dataset.tab));notice("");if(b.dataset.tab==="discounts")loadDiscountLimits();if(b.dataset.tab==="sales")loadSales();if(b.dataset.tab==="payables")loadPayables()});
