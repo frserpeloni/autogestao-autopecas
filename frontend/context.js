@@ -153,13 +153,17 @@
       localStorage.setItem("autogestao_token", state.token);
       localStorage.setItem("autogestao_context", JSON.stringify({ branch_id: branchId, pos_id: posId }));
       await applyPermissionVisibility();
-      showApp(true);
-      contextPanel.classList.add("hidden");
-      await originalRefresh();
       contextLabel.textContent = "Empresa: " + result.context.company_id + " | Filial: " + result.context.branch_name + " | PDV: " + result.context.pos_name;
+      contextPanel.classList.add("hidden");
+      showApp(true);
       notice(previousRevoked || !previousToken
         ? "Contexto operacional selecionado."
         : "Novo contexto selecionado, mas a sessão anterior não teve revogação confirmada.", !previousRevoked && !!previousToken);
+      try {
+        await originalRefresh();
+      } catch (refreshError) {
+        notice("Contexto operacional selecionado. Falha ao atualizar os dados da tela: " + refreshError.message, true);
+      }
     } catch (error) {
       document.querySelector("#context-result").textContent = error.message;
       notice(error.message, true);
