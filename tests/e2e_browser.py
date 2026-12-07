@@ -117,7 +117,8 @@ def main():
         })
         python = os.environ.get("PYTHON", "python")
         subprocess.run(
-            [python, "scripts/bootstrap_admin.py"],            cwd=ROOT, env=env, check=True,
+            [python, "scripts/bootstrap_admin.py"],
+            cwd=ROOT, env=env, check=True,
         )
         seed_operational_context(python, env)
         server = subprocess.Popen(
@@ -236,7 +237,8 @@ def main():
 
                 page.reload(wait_until="networkidle")
                 page.locator("#app-panel").wait_for(state="visible")
-                page.get_by_role("button", name="Estoque").click()                page.get_by_text("Saldo: 12.000 UN").wait_for()
+                page.get_by_role("button", name="Estoque").click()
+                page.get_by_text("Saldo: 12.000 UN").wait_for()
                 page.get_by_role("button", name="Compras").click()
                 page.get_by_role("cell", name="E2E-PED-001").wait_for()
                 page.get_by_role("cell", name="Recebida").wait_for()
@@ -355,7 +357,8 @@ def main():
                             posOptions: [...form.querySelector('#context-pos').options].map(x => ({value:x.value,text:x.text})),
                             posDisabled: form.querySelector('#context-pos')?.disabled,
                             submitDisabled: form.querySelector('button[type=submit]')?.disabled,
-                            valid: form.checkValidity()                        })"""
+                            valid: form.checkValidity()
+                        })"""
                     )
                     server.terminate()
                     try:
