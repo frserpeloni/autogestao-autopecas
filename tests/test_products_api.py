@@ -1278,5 +1278,75 @@ class ProductApiTests(unittest.TestCase):
         self.assertIn("permission.grant", actions)
         self.assertIn("permission.revoke", actions)
 
+
+    def test_owner_permission_endpoints_enforce_tenant_and_owner_boundaries(self):
+        from backend.app.database import SessionLocal
+        from backend.app.models import User
+        from backend.app.security import hash_password
+
+        with SessionLocal() as db:
+            owner = User(
+                company_id="empresa-a", username="owner-boundary",
+                password_hash=hash_password("owner-boundary-pass"), role="owner",
+            )
+            foreign_target = User(
+                company_id="empresa-b", username="foreign-target",
+                password_hash=hash_password("foreign-target-pass"), role="operator",
+            )
+            same_company_owner = User(
+                company_id="empresa-a", username="second-owner",
+                password_hash=hash_password("second-owner-pass"), role="owner",
+            )
+            db.add_all([owner, foreign_target, same_company_owner])
+            db.commit()
+            owner_id = owner.id
+            foreign_target_id = foreign_target.id
+            same_company_owner_id = same_company_owner.id
+
+        owner_login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "owner-boundary",
+            "password": "owner-boundary-pass",
+        })
+        self.assertEqual(owner_login.status_code, 200, owner_login.text)
+        headers = {"Authorization": "Bearer " + owner_login.json()["access_token"]}
+
+        foreign_read = self.client.get(
+            f"/api/users/{foreign_target_id}/permissions", headers=headers
+        )
+        self.assertEqual(foreign_read.status_code, 404)
+        foreign_grant = self.client.post(
+            f"/api/users/{foreign_target_id}/permissions",
+            headers=headers,
+            json={"permission_code": "inventory.adjust", "reason": "Teste de isolamento"},
+        )
+        self.assertEqual(foreign_grant.status_code, 404)
+        foreign_revoke = self.client.request(
+            "DELETE",
+            f"/api/users/{foreign_target_id}/permissions/inventory.adjust",
+            headers=headers,
+            json={"reason": "Teste de isolamento"},
+        )
+        self.assertEqual(foreign_revoke.status_code, 404)
+
+        owner_read = self.client.get(
+            f"/api/users/{same_company_owner_id}/permissions", headers=headers
+        )
+        self.assertEqual(owner_read.status_code, 200, owner_read.text)
+        self.assertIn("inventory.adjust", owner_read.json()["effective_permissions"])
+
+        owner_grant = self.client.post(
+            f"/api/users/{same_company_owner_id}/permissions",
+            headers=headers,
+            json={"permission_code": "inventory.adjust", "reason": "Teste de proteção OWNER"},
+        )
+        self.assertEqual(owner_grant.status_code, 409)
+        owner_revoke = self.client.request(
+            "DELETE",
+            f"/api/users/{same_company_owner_id}/permissions/inventory.adjust",
+            headers=headers,
+            json={"reason": "Teste de proteção OWNER"},
+        )
+        self.assertEqual(owner_revoke.status_code, 409)
+
 if __name__ == "__main__":
     unittest.main()
