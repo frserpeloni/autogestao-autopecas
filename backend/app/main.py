@@ -42,6 +42,11 @@ async def trace_permission_request(request, call_next):
         response = await call_next(request)
         print(f"[AUTH-TRACE] middleware:request:complete status={response.status_code}", flush=True)
         return response
+    if request.url.path.startswith("/api/cash-registers/") and request.url.path.endswith("/close"):
+        print(f"[CASH-TRACE] middleware:request:start method={request.method} path={request.url.path}", flush=True)
+        response = await call_next(request)
+        print(f"[CASH-TRACE] middleware:request:complete status={response.status_code}", flush=True)
+        return response
     return await call_next(request)
 
 
@@ -826,10 +831,12 @@ def close_cash_register(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    print("[CASH-TRACE] handler:entered", flush=True)
     register = db.scalar(select(CashRegister).where(
         CashRegister.id == register_id,
         *_cash_register_scope(user),
     ))
+    print("[CASH-TRACE] handler:register-query-complete", flush=True)
     if register is None:
         raise HTTPException(status_code=404, detail="Caixa não encontrado neste PDV.")
     if register.status != "OPEN":
@@ -843,6 +850,7 @@ def close_cash_register(
         if not reason:
             raise HTTPException(status_code=422, detail="Informe a justificativa para fechar o caixa de outro funcionário.")
 
+    print("[CASH-TRACE] handler:permission-check-complete", flush=True)
     claim = db.execute(update(CashRegister).where(
         CashRegister.id == register_id,
         CashRegister.company_id == user.company_id,
@@ -853,6 +861,7 @@ def close_cash_register(
         db.rollback()
         raise HTTPException(status_code=409, detail="Caixa já fechado ou em processo de fechamento.")
     register.status = "CLOSING"
+    print("[CASH-TRACE] handler:register-claimed", flush=True)
 
     sales = list(db.scalars(select(Sale).where(
         Sale.company_id == user.company_id, Sale.register_id == register.id, Sale.status == "COMPLETED"
@@ -879,7 +888,9 @@ def close_cash_register(
     register.closed_by = user.username
     register.close_reason = reason or None
     register.closed_at = datetime.now(timezone.utc)
+    print("[CASH-TRACE] handler:before-commit", flush=True)
     db.commit()
+    print("[CASH-TRACE] handler:commit-complete", flush=True)
     return {"id": register.id, "status": "CLOSED", "expected_cash": str(expected),
             "cash_sales": str(cash_paid), "pix_sales": str(pix_paid), "card_sales": str(card_paid),
             "supplies": str(supplies), "withdrawals": str(withdrawals),
