@@ -284,7 +284,19 @@ def main():
                         f"log_servidor={server_output[-16000:]!r}"
                     ) from error
 
+                logout_token = page.evaluate("localStorage.getItem('autogestao_token')")
                 page.get_by_role("button", name="Sair").click()
+                page.locator("#login-panel").wait_for(state="visible")
+                revoked_status = page.evaluate(
+                    """async token => {
+                      const response = await fetch('/api/auth/permissions', {
+                        headers: { Authorization: 'Bearer ' + token }
+                      });
+                      return response.status;
+                    }""",
+                    logout_token,
+                )
+                assert revoked_status == 401, f"Token deveria ser revogado após logout, recebeu HTTP {revoked_status}"
                 page.get_by_label("Empresa / Código").fill("tiger")
                 page.get_by_label("Usuário").fill("operator-e2e")
                 page.get_by_label("Senha").fill("Operator-E2E-Password-2026!")
