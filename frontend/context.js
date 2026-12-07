@@ -30,6 +30,8 @@
     if (!response.ok) throw new Error("Não foi possível carregar as permissões da sessão.");
     const data = await response.json();
     const permissions = data.permissions || [];
+    const tokenPayload = decodePayload(state.token) || {};
+    window.__autogestaoRole = tokenPayload.role || tokenPayload.user_role || "";
     window.__autogestaoPermissions = permissions;
     const has = code => permissions.includes(code);
     const tabPermissions = {
@@ -45,7 +47,7 @@
     };
     document.querySelectorAll("nav button[data-tab]").forEach(button => {
       const permission = tabPermissions[button.dataset.tab];
-      button.classList.toggle("hidden", permission ? !has(permission) : false);
+      button.classList.toggle("hidden", permission ? (button.dataset.tab === "users" ? window.__autogestaoRole !== "owner" : !has(permission)) : false);
     });
 
     const visibility = [
