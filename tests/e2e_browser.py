@@ -284,6 +284,27 @@ def main():
                         f"log_servidor={server_output[-16000:]!r}"
                     ) from error
 
+                context_previous_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                page.get_by_role("button", name="Trocar filial / PDV").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="02 · Filial 2")
+                page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for()
+                context_revoked_status = page.evaluate(
+                    """async token => {
+                      const response = await fetch('/api/auth/permissions', {
+                        headers: { Authorization: 'Bearer ' + token }
+                      });
+                      return response.status;
+                    }""",
+                    context_previous_token,
+                )
+                assert context_revoked_status == 401, (
+                    "Token anterior deveria ser revogado na troca de PDV, "
+                    f"recebeu HTTP {context_revoked_status}"
+                )
+
                 logout_token = page.evaluate("localStorage.getItem('autogestao_token')")
                 page.get_by_role("button", name="Sair").click()
                 page.locator("#login-panel").wait_for(state="visible")
