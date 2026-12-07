@@ -1348,5 +1348,64 @@ class ProductApiTests(unittest.TestCase):
         )
         self.assertEqual(owner_revoke.status_code, 409)
 
+    def test_permission_scoped_selection_data_is_company_limited(self):
+        from backend.app.database import SessionLocal
+        from backend.app.models import User
+        from backend.app.security import hash_password
+        from backend.app.authorization import grant_permission
+
+        with SessionLocal() as db:
+            owner = db.query(User).filter_by(
+                company_id="empresa-a", username="owner-fixture"
+            ).one()
+            operator = User(
+                company_id="empresa-a", username="operator-selection",
+                password_hash=hash_password("selection-pass"), role="operator",
+            )
+            db.add(operator)
+            db.flush()
+            grant_permission(db, owner, operator, "purchase.create",
+                             "Acesso ao cadastro de compras para teste")
+            grant_permission(db, owner, operator, "payable.create",
+                             "Acesso ao lançamento financeiro para teste")
+            db.commit()
+
+        login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "operator-selection",
+            "password": "selection-pass",
+        })
+        self.assertEqual(login.status_code, 200, login.text)
+        headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+
+        product_a = self.client.post("/api/products", headers=self.tokens["empresa-a"], json={
+            "sku": "SELECTION-A-01", "description": "Produto da empresa A",
+        })
+        product_b = self.client.post("/api/products", headers=self.tokens["empresa-b"], json={
+            "sku": "SELECTION-B-01", "description": "Produto da empresa B",
+        })
+        supplier_a = self.client.post("/api/suppliers", headers=self.tokens["empresa-a"], json={
+            "name": "Fornecedor seleção A",
+        })
+        supplier_b = self.client.post("/api/suppliers", headers=self.tokens["empresa-b"], json={
+            "name": "Fornecedor seleção B",
+        })
+        self.assertEqual(product_a.status_code, 201, product_a.text)
+        self.assertEqual(product_b.status_code, 201, product_b.text)
+        self.assertEqual(supplier_a.status_code, 201, supplier_a.text)
+        self.assertEqual(supplier_b.status_code, 201, supplier_b.text)
+
+        products = self.client.get("/api/selection/products", headers=headers)
+        suppliers = self.client.get("/api/selection/suppliers", headers=headers)
+        self.assertEqual(products.status_code, 200, products.text)
+        self.assertEqual(suppliers.status_code, 200, suppliers.text)
+        self.assertIn(product_a.json()["id"], [item["id"] for item in products.json()])
+        self.assertNotIn(product_b.json()["id"], [item["id"] for item in products.json()])
+        self.assertIn(supplier_a.json()["id"], [item["id"] for item in suppliers.json()])
+        self.assertNotIn(supplier_b.json()["id"], [item["id"] for item in suppliers.json()])
+
+        denied = self.client.get("/api/selection/products", headers=self.tokens["empresa-b"])
+        self.assertEqual(denied.status_code, 403)
+
+
 if __name__ == "__main__":
     unittest.main()
