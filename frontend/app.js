@@ -101,7 +101,7 @@ async function refresh(){
  if(hasPermission("purchase.create")&&!hasPermission("product.read")){state.products=await api("/api/selection/products");populatePurchaseProductSelects()}
  if(hasPermission("purchase.read"))await loadPurchases();
  if(hasPermission("user.manage")&&window.__autogestaoRole==="owner")await loadPermissionUsers();
- renderPosOptions();if(hasPermission("cash.read.own_pos"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true)
+ renderPosOptions();if(hasPermission("cash.read.own_pos")||hasPermission("cash.close.own")||hasPermission("cash.close.others"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true)
 }
 $("#login-form").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/auth/login",{method:"POST",body:JSON.stringify(formData(e.target))});state.token=d.access_token;localStorage.setItem("autogestao_token",state.token);await refresh();notice("Acesso autorizado.")}catch(err){notice(err.message,true)}});
 $("#logout").onclick=()=>{state.token="";localStorage.removeItem("autogestao_token");showApp(false)};
@@ -195,10 +195,11 @@ function renderPosOptions(){
  $("#pos-product-options").innerHTML=state.products.map(p=>'<option value="'+esc(p.sku)+'">'+esc(p.description+" | "+(p.barcode||"sem código"))+'</option>').join("");
 }
 async function refreshCashRegister(){
- const current=await api("/api/cash-registers/current");
+ const canRead=hasPermission("cash.read.own_pos");
+ const current=await api(canRead?"/api/cash-registers/current":"/api/cash-registers/closable");
  state.registerId=current.id||null;
- $("#cash-status").textContent=current.status==="OPEN"?"Caixa #"+current.id+" aberto por "+current.opened_by+" desde "+new Date(current.opened_at).toLocaleString("pt-BR"):"Caixa fechado.";
- $("#cash-open").disabled=!!state.registerId;
+ if(canRead)$("#cash-status").textContent=current.status==="OPEN"?"Caixa #"+current.id+" aberto por "+current.opened_by+" desde "+new Date(current.opened_at).toLocaleString("pt-BR"):"Caixa fechado.";
+ $("#cash-open").disabled=!hasPermission("cash.open")||!!state.registerId;
  $("#cash-close").disabled=!state.registerId;
 }
 $("#cash-open").addEventListener("click",async()=>{
