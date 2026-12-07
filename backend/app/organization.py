@@ -10,7 +10,11 @@ from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
 from backend.app.models import (
-    AuthorizationAudit, Branch, Company, PointOfSale, User, UserBranchAccess,
+    AuthorizationAudit, Branch, Company, PermissionGrant, PointOfSale, User, UserBranchAccess,
+)
+from backend.app.authorization import (
+    PERMISSION_CODES, ROLE_BASE_PERMISSIONS, effective_permissions,
+    grant_permission, require_permission, revoke_permission,
 )
 from backend.app.security import get_authenticated_user, get_current_user, issue_context_token
 
@@ -31,6 +35,15 @@ class BranchAccessInput(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class PermissionGrantInput(BaseModel):
+    permission_code: str = Field(min_length=3, max_length=100)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class PermissionRevokeInput(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
 def _require_owner(user: User) -> None:
     if not user.active or user.role != "owner":
         raise HTTPException(status_code=403, detail="Operação restrita ao OWNER.")
@@ -48,6 +61,121 @@ def _audit(db: Session, actor: User, action: str, target_type: str, target_id: i
         metadata_json=None,
         occurred_at=datetime.now(timezone.utc),
     ))
+
+
+@router.get("/users")
+def list_company_users(
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    require_permission(user, db, "user.read", target_type="users")
+    users = db.scalars(select(User).where(
+        User.company_id == user.company_id
+    ).order_by(User.username))
+    return [{
+        "id": target.id,
+        "username": target.username,
+        "role": target.role,
+        "active": target.active,
+        "permissions_version": target.permissions_version,
+    } for target in users]
+
+
+@router.get("/permissions/catalog")
+def permission_catalog(
+    user: User = Depends(get_authenticated_user),
+):
+    _require_owner(user)
+    return {
+        "permissions": sorted(PERMISSION_CODES),
+        "role_base_permissions": {
+            role: sorted(codes) for role, codes in ROLE_BASE_PERMISSIONS.items()
+        },
+    }
+
+
+@router.get("/users/{target_user_id}/permissions")
+def get_user_permissions(
+    target_user_id: int,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    target = db.scalar(select(User).where(
+        User.id == target_user_id,
+        User.company_id == user.company_id,
+    ))
+    if target is None:
+        raise HTTPException(status_code=404, detail="Funcionário não encontrado nesta empresa.")
+    grants = list(db.scalars(select(PermissionGrant).where(
+        PermissionGrant.company_id == user.company_id,
+        PermissionGrant.user_id == target.id,
+        PermissionGrant.revoked_at.is_(None),
+    ).order_by(PermissionGrant.permission_code)))
+    return {
+        "user_id": target.id,
+        "username": target.username,
+        "role": target.role,
+        "permissions_version": target.permissions_version,
+        "base_permissions": sorted(ROLE_BASE_PERMISSIONS.get(target.role, frozenset())),
+        "grants": [{
+            "permission_code": grant.permission_code,
+            "reason": grant.reason,
+            "granted_at": grant.created_at,
+            "granted_by_user_id": grant.granted_by_user_id,
+        } for grant in grants],
+        "effective_permissions": sorted(effective_permissions(target, db)),
+    }
+
+
+@router.post("/users/{target_user_id}/permissions", status_code=201)
+def create_user_permission_grant(
+    target_user_id: int,
+    payload: PermissionGrantInput,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    target = db.scalar(select(User).where(
+        User.id == target_user_id,
+        User.company_id == user.company_id,
+        User.active.is_(True),
+    ))
+    if target is None:
+        raise HTTPException(status_code=404, detail="Funcionário ativo não encontrado nesta empresa.")
+    grant = grant_permission(db, user, target, payload.permission_code, payload.reason)
+    return {
+        "id": grant.id,
+        "user_id": target.id,
+        "permission_code": grant.permission_code,
+        "reason": grant.reason,
+        "permissions_version": target.permissions_version,
+    }
+
+
+@router.delete("/users/{target_user_id}/permissions/{permission_code}")
+def delete_user_permission_grant(
+    target_user_id: int,
+    permission_code: str,
+    payload: PermissionRevokeInput,
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    _require_owner(user)
+    target = db.scalar(select(User).where(
+        User.id == target_user_id,
+        User.company_id == user.company_id,
+    ))
+    if target is None:
+        raise HTTPException(status_code=404, detail="Funcionário não encontrado nesta empresa.")
+    revoke_permission(db, user, target, permission_code, payload.reason)
+    db.refresh(target)
+    return {
+        "status": "revoked",
+        "user_id": target.id,
+        "permission_code": permission_code,
+        "permissions_version": target.permissions_version,
+    }
 
 
 @router.get("/branches")

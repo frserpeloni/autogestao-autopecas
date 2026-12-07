@@ -13,7 +13,7 @@
       <p class="hint">Acesso inicial definido pelo administrador do sistema.</p>
     </section>
     <section id="app-panel" class="hidden">
-      <nav><button data-tab="products" class="active">Produtos</button><button data-tab="stock">Estoque</button><button data-tab="suppliers">Fornecedores</button><button data-tab="purchases">Compras</button><button data-tab="pos">Frente de caixa</button><button data-tab="sales">Histórico de vendas</button><button data-tab="discounts">Limites de desconto</button><button data-tab="payables">Contas a pagar</button></nav>
+      <nav><button data-tab="products" class="active">Produtos</button><button data-tab="stock">Estoque</button><button data-tab="suppliers">Fornecedores</button><button data-tab="purchases">Compras</button><button data-tab="pos">Frente de caixa</button><button data-tab="sales">Histórico de vendas</button><button data-tab="discounts">Limites de desconto</button><button data-tab="payables">Contas a pagar</button><button data-tab="users">Usuários e permissões</button></nav>
       <div id="notice" role="status"></div>
       <section id="tab-products" class="panel tab">
         <h2>Cadastro de produtos</h2><form id="product-form" class="form-grid">
@@ -136,6 +136,22 @@
           <label>Motivo<input name="notes" maxlength="300"></label>
           <button>Registrar movimento</button>
         </form>
+      </section>
+      <section id="tab-users" class="panel tab hidden">
+        <h2>Usuários e permissões</h2>
+        <p class="hint">Somente o OWNER concede ou revoga permissões adicionais. Cada alteração invalida as sessões anteriores do funcionário.</p>
+        <label>Funcionário<select id="user-permission-target" required></select></label>
+        <div id="user-permission-summary" class="result">Selecione um funcionário para consultar as permissões.</div>
+        <h3>Conceder permissão</h3>
+        <form id="permission-grant-form" class="form-grid">
+          <label>Permissão<select id="permission-code" name="permission_code" required></select></label>
+          <label>Justificativa<input id="permission-reason" name="reason" minlength="3" maxlength="500" required></label>
+          <button type="submit">Conceder permissão</button>
+        </form>
+        <h3>Permissões adicionais ativas</h3>
+        <div id="permission-grants-list" class="result">Nenhuma permissão adicional carregada.</div>
+        <h3>Permissões efetivas</h3>
+        <div id="permission-effective-list" class="result"></div>
       </section>
     </section>
     <footer>Versão de homologação. Não usar para vendas reais ou emissão fiscal.</footer>
