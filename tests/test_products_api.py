@@ -1417,7 +1417,7 @@ class ProductApiTests(unittest.TestCase):
         })
         self.assertEqual(denied_login.status_code, 200, denied_login.text)
         denied_headers = {"Authorization": "Bearer " + denied_login.json()["access_token"]}
-        denied = self.client.get("/api/selection/products", headers=denied_headers)
+        denied = self.client.get("/api/selection/suppliers", headers=denied_headers)
         self.assertEqual(denied.status_code, 403)
 
 
