@@ -20,6 +20,15 @@
   contextLabel.className = "hint";
   document.querySelector("#app-panel").prepend(contextLabel);
 
+  const switchContextButton = document.createElement("button");
+  switchContextButton.type = "button";
+  switchContextButton.className = "secondary";
+  switchContextButton.textContent = "Trocar filial / PDV";
+  switchContextButton.addEventListener("click", () => {
+    loadContexts().catch(error => notice(error.message, true));
+  });
+  contextLabel.after(switchContextButton);
+
   let availableContexts = [];
   let renewing = false;
 
