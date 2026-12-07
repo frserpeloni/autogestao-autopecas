@@ -145,18 +145,27 @@ def main():
                     if "/api/auth/context" in response.url or "/api/auth/permissions" in response.url
                     else None
                 ))
+                page.on("console", lambda message: api_events.append({
+                    "event": "browser_console", "type": message.type, "text": message.text
+                }) if message.type == "error" else None)
                 page.on("requestfailed", lambda request: api_events.append({
                     "event": "requestfailed", "method": request.method,
-                    "url": request.url, "failure": request.failure
+                    "url": request.url, "failure": request.failure,
+                    "timing": request.timing
                 }) if "/api/" in request.url else None)
                 page.on("request", lambda request: api_events.append({
                     "event": "cash_request", "method": request.method,
-                    "url": request.url, "post_data": request.post_data
+                    "url": request.url, "post_data": request.post_data,
+                    "headers": request.headers
                 }) if "/api/cash-registers/" in request.url else None)
                 page.on("response", lambda response: api_events.append({
                     "event": "cash_response", "status": response.status,
                     "url": response.url, "body": response.text()
                 }) if "/api/cash-registers/" in response.url else None)
+                page.on("requestfinished", lambda request: api_events.append({
+                    "event": "cash_request_finished", "method": request.method,
+                    "url": request.url, "timing": request.timing
+                }) if "/api/cash-registers/" in request.url else None)
                 page.goto(BASE_URL, wait_until="networkidle")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
@@ -378,13 +387,3 @@ def main():
                 page.get_by_text("Permissão revogada. As sessões anteriores do funcionário foram invalidadas.").wait_for()
                 browser.close()
         finally:
-            server.terminate()
-            try:
-                server.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
-
-
-if __name__ == "__main__":
-    main()
