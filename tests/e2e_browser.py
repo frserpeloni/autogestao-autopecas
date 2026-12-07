@@ -461,3 +461,6 @@ def main():
                     server.wait(timeout=5)
             if server.stdout:
                 server.stdout.close()
+
+if __name__ == "__main__":
+    main()
