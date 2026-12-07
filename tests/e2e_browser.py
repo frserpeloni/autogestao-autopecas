@@ -156,7 +156,6 @@ def main():
                 page.on("request", lambda request: api_events.append({
                     "event": "cash_request", "method": request.method,
                     "url": request.url, "post_data": request.post_data,
-                    "headers": request.headers
                 }) if "/api/cash-registers/" in request.url else None)
                 page.on("response", lambda response: api_events.append({
                     "event": "cash_response", "status": response.status,
