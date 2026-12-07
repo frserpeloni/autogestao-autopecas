@@ -66,6 +66,39 @@ with SessionLocal() as db:
             granted_by_user_id=user.id, reason="Fixture E2E",
             created_at=datetime.now(timezone.utc),
         ))
+    # A segunda filial e o segundo PDV são necessários para testar a troca
+    # real de contexto. O usuário admin recebe acesso explícito à filial.
+    second_branch = db.scalar(select(Branch).where(
+        Branch.company_id == "tiger", Branch.code == "02"
+    ))
+    if second_branch is None:
+        second_branch = Branch(company_id="tiger", code="02", name="Filial 2")
+        db.add(second_branch)
+        db.flush()
+    second_pos = db.scalar(select(PointOfSale).where(
+        PointOfSale.company_id == "tiger",
+        PointOfSale.branch_id == second_branch.id,
+        PointOfSale.code == "PDV-02",
+    ))
+    if second_pos is None:
+        second_pos = PointOfSale(
+            company_id="tiger", branch_id=second_branch.id,
+            code="PDV-02", name="Balcão 2",
+        )
+        db.add(second_pos)
+        db.flush()
+    second_access = db.scalar(select(UserBranchAccess).where(
+        UserBranchAccess.company_id == "tiger",
+        UserBranchAccess.user_id == user.id,
+        UserBranchAccess.branch_id == second_branch.id,
+        UserBranchAccess.revoked_at.is_(None),
+    ))
+    if second_access is None:
+        db.add(UserBranchAccess(
+            company_id="tiger", user_id=user.id, branch_id=second_branch.id,
+            granted_by_user_id=user.id, reason="Fixture E2E troca de contexto",
+            created_at=datetime.now(timezone.utc),
+        ))
     owner = db.scalar(select(User).where(User.company_id == "tiger", User.username == "owner-e2e"))
     if owner is None:
         owner = User(
