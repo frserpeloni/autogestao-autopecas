@@ -40,7 +40,8 @@
       pos: "sale.create",
       sales: "sale.read",
       discounts: "discount.limit.manage",
-      payables: "payable.read"
+      payables: "payable.read",
+      users: "user.manage"
     };
     document.querySelectorAll("nav button[data-tab]").forEach(button => {
       const permission = tabPermissions[button.dataset.tab];
@@ -55,6 +56,7 @@
       ["#purchase-receive-panel", "purchase.receive"],
       ["#discount-limit-form", "discount.limit.manage"],
       ["#payable-form", "payable.create"],
+      ["#permission-grant-form", "user.manage"],
       ["#pos-add-form", "sale.create"],
       ["#cash-open", "cash.open"],
       ["#cash-movement-form", "cash.movement.create"]
@@ -125,8 +127,9 @@
       localStorage.setItem("autogestao_token", state.token);
       localStorage.setItem("autogestao_context", JSON.stringify({ branch_id: branchId, pos_id: posId }));
       await applyPermissionVisibility();
-      await originalRefresh();
+      showApp(true);
       contextPanel.classList.add("hidden");
+      await originalRefresh();
       contextLabel.textContent = "Empresa: " + result.context.company_id + " | Filial: " + result.context.branch_name + " | PDV: " + result.context.pos_name;
       notice("Contexto operacional selecionado.");
     } catch (error) {

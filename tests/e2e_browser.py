@@ -132,6 +132,39 @@ def main():
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
                 page = browser.new_page()
+                page_errors = []
+                api_events = []
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
+                page.on("request", lambda request: api_events.append(
+                    {"event": "request", "method": request.method, "url": request.url}
+                    if "/api/auth/context" in request.url or "/api/auth/permissions" in request.url
+                    else None
+                ))
+                page.on("response", lambda response: api_events.append(
+                    {"event": "response", "status": response.status, "url": response.url}
+                    if "/api/auth/context" in response.url or "/api/auth/permissions" in response.url
+                    else None
+                ))
+                page.on("console", lambda message: api_events.append({
+                    "event": "browser_console", "type": message.type, "text": message.text
+                }) if message.type == "error" else None)
+                page.on("requestfailed", lambda request: api_events.append({
+                    "event": "requestfailed", "method": request.method,
+                    "url": request.url, "failure": request.failure,
+                    "timing": request.timing
+                }) if "/api/" in request.url else None)
+                page.on("request", lambda request: api_events.append({
+                    "event": "cash_request", "method": request.method,
+                    "url": request.url, "post_data": request.post_data,
+                }) if "/api/cash-registers/" in request.url else None)
+                page.on("response", lambda response: api_events.append({
+                    "event": "cash_response", "status": response.status,
+                    "url": response.url, "body": response.text()
+                }) if "/api/cash-registers/" in response.url else None)
+                page.on("requestfinished", lambda request: api_events.append({
+                    "event": "cash_request_finished", "method": request.method,
+                    "url": request.url, "timing": request.timing
+                }) if "/api/cash-registers/" in request.url else None)
                 page.goto(BASE_URL, wait_until="networkidle")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
@@ -231,8 +264,25 @@ def main():
                 page.get_by_role("button", name="Frente de caixa").click()
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button", name="Fechar caixa").click()
-                page.get_by_text("Fechamento registrado.").wait_for()
-                page.get_by_text("Fechamento do caixa #1").wait_for()
+                try:
+                    page.get_by_text("Fechamento registrado.").wait_for(timeout=10000)
+                    page.get_by_text("Fechamento do caixa #1").wait_for(timeout=10000)
+                except Exception as error:
+                    notice_error = page.locator("#notice").inner_text()
+                    result_text = page.locator("#pos-result").inner_text()
+                    server.terminate()
+                    try:
+                        server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+                        server.wait(timeout=5)
+                    server_output = server.stdout.read() if server.stdout else ""
+                    raise AssertionError(
+                        "Falha no fechamento do caixa. "
+                        f"aviso={notice_error!r}; resultado={result_text!r}; "
+                        f"eventos_caixa={api_events!r}; erros_javascript={page_errors!r}; "
+                        f"log_servidor={server_output[-16000:]!r}"
+                    ) from error
 
                 page.get_by_role("button", name="Sair").click()
                 page.get_by_label("Empresa / Código").fill("tiger")
@@ -243,7 +293,32 @@ def main():
                 page.locator("#context-branch").select_option(label="01 · Matriz")
                 page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
                 page.get_by_role("button", name="Entrar no PDV").click()
-                page.locator("#app-panel").wait_for(state="visible")
+                try:
+                    page.locator("#app-panel").wait_for(state="visible", timeout=30000)
+                except Exception as error:
+                    context_error = page.locator("#context-result").text_content()
+                    notice_error = page.locator("#notice").text_content()
+                    form_state = page.locator("#context-form").evaluate(
+                        """form => ({
+                            branch: form.querySelector('#context-branch').value,
+                            pos: form.querySelector('#context-pos').value,
+                            submitDisabled: form.querySelector('button[type=submit]')?.disabled,
+                            valid: form.checkValidity()
+                        })"""
+                    )
+                    server.terminate()
+                    try:
+                        server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+                        server.wait(timeout=5)
+                    server_output = server.stdout.read() if server.stdout else ""
+                    raise AssertionError(
+                        "Falha ao ativar contexto do OPERATOR. "
+                        f"contexto={context_error!r}; aviso={notice_error!r}; "
+                        f"formulario={form_state!r}; eventos_api={api_events!r}; "
+                        f"erros_javascript={page_errors!r}; log_servidor={server_output[-12000:]!r}"
+                    ) from error
                 page.locator('nav button[data-tab="products"]').wait_for(state="visible")
                 page.locator('nav button[data-tab="stock"]').wait_for(state="visible")
                 page.locator('nav button[data-tab="pos"]').wait_for(state="visible")
@@ -257,15 +332,66 @@ def main():
                 assert not page.locator("#discount-limit-form").is_visible()
                 assert not page.locator("#payable-form").is_visible()
                 assert not page.locator("#cash-close-reason").is_visible()
+                assert not page.locator('nav button[data-tab="users"]').is_visible()
+
+                page.get_by_role("button", name="Sair").click()
+                page.get_by_label("Empresa / Código").fill("tiger")
+                page.get_by_label("Usuário").fill("owner-e2e")
+                page.get_by_label("Senha").fill("Owner-E2E-Password-2026!")
+                page.get_by_role("button", name="Entrar").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="01 · Matriz")
+                page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                try:
+                    page.locator("#app-panel").wait_for(state="visible", timeout=35000)
+                except Exception as error:
+                    context_error = page.locator("#context-result").inner_text()
+                    notice_error = page.locator("#notice").inner_text()
+                    form_state = page.locator("#context-form").evaluate(
+                        """form => ({
+                            branch: form.querySelector('#context-branch')?.value,
+                            branchOptions: [...form.querySelector('#context-branch').options].map(x => ({value:x.value,text:x.text})),
+                            pos: form.querySelector('#context-pos')?.value,
+                            posOptions: [...form.querySelector('#context-pos').options].map(x => ({value:x.value,text:x.text})),
+                            posDisabled: form.querySelector('#context-pos')?.disabled,
+                            submitDisabled: form.querySelector('button[type=submit]')?.disabled,
+                            valid: form.checkValidity()
+                        })"""
+                    )
+                    server.terminate()
+                    try:
+                        server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+                        server.wait(timeout=5)
+                    server_output = server.stdout.read() if server.stdout else ""
+                    raise AssertionError(
+                        "Falha ao ativar contexto do OWNER. "
+                        f"contexto={context_error!r}; aviso={notice_error!r}; "
+                        f"formulario={form_state!r}; eventos_api={api_events!r}; "
+                        f"erros_javascript={page_errors!r}; log_servidor={server_output[-12000:]!r}"
+                    ) from error
+                page.locator('nav button[data-tab="users"]').wait_for(state="visible")
+                page.locator('nav button[data-tab="users"]').click()
+                page.locator("#user-permission-target").select_option(label="operator-e2e · operator")
+                page.locator('#permission-code option[value="purchase.read"]').wait_for(state="attached")
+                page.locator("#permission-code").select_option(label="purchase.read")
+                page.locator("#permission-reason").fill("Permissão temporária para apoio de compras")
+                page.get_by_role("button", name="Conceder permissão").click()
+                page.get_by_text("Permissão concedida. As sessões anteriores do funcionário foram invalidadas.").wait_for()
+                page.get_by_text("purchase.read").wait_for()
+                page.locator("#permission-reason").fill("Revogação após encerramento da tarefa")
+                page.get_by_role("button", name="Revogar").click()
+                page.get_by_text("Permissão revogada. As sessões anteriores do funcionário foram invalidadas.").wait_for()
                 browser.close()
         finally:
-            server.terminate()
-            try:
-                server.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
-
-
-if __name__ == "__main__":
-    main()
+            if server.poll() is None:
+                server.terminate()
+                try:
+                    server.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait(timeout=5)
+            if server.stdout:
+                server.stdout.close()
