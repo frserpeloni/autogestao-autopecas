@@ -109,6 +109,31 @@ def create_product(payload: ProductCreate, user: User = Depends(get_current_user
     db.refresh(product)
     return product
 
+@app.get("/api/selection/products")
+def list_product_selection(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    allowed = {"inventory.read", "purchase.create", "payable.create"}
+    if not any(requirement in effective_permissions(user, db) for requirement in allowed):
+        raise HTTPException(status_code=403, detail="Permissão insuficiente para consultar produtos.")
+    products = db.scalars(select(Product).where(
+        Product.company_id == user.company_id,
+        Product.active.is_(True),
+    ).order_by(Product.sku))
+    return [{"id": item.id, "sku": item.sku, "description": item.description, "unit": item.unit}
+            for item in products]
+
+
+@app.get("/api/selection/suppliers")
+def list_supplier_selection(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    allowed = {"purchase.create", "payable.create"}
+    if not any(requirement in effective_permissions(user, db) for requirement in allowed):
+        raise HTTPException(status_code=403, detail="Permissão insuficiente para consultar fornecedores.")
+    suppliers = db.scalars(select(Supplier).where(
+        Supplier.company_id == user.company_id,
+        Supplier.active.is_(True),
+    ).order_by(Supplier.name))
+    return [{"id": item.id, "name": item.name} for item in suppliers]
+
+
 @app.get("/api/products", response_model=list[ProductRead])
 def list_products(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_permission(user, db, "product.read", target_type="product")
