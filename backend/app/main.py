@@ -111,7 +111,7 @@ def create_product(payload: ProductCreate, user: User = Depends(get_current_user
 
 @app.get("/api/selection/products")
 def list_product_selection(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    allowed = {"inventory.read", "purchase.create", "payable.create"}
+    allowed = {"inventory.read", "purchase.create"}
     if not any(requirement in effective_permissions(user, db) for requirement in allowed):
         raise HTTPException(status_code=403, detail="Permissão insuficiente para consultar produtos.")
     products = db.scalars(select(Product).where(
@@ -802,6 +802,26 @@ def open_cash_register(payload: CashRegisterOpen, user: User = Depends(get_curre
     db.refresh(register)
     return {"id": register.id, "status": register.status, "opening_float": str(register.opening_float),
             "branch_id": register.branch_id, "pos_id": register.pos_id,
+            "opened_by": register.opened_by, "opened_at": register.opened_at}
+
+
+@app.get("/api/cash-registers/closable")
+def closable_cash_register(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    permissions = effective_permissions(user, db)
+    if not ({"cash.close.own", "cash.close.others"} & permissions):
+        raise HTTPException(status_code=403, detail="Permissão insuficiente para fechar caixa.")
+    registers = list(db.scalars(select(CashRegister).where(
+        *_cash_register_scope(user), CashRegister.status == "OPEN"
+    ).order_by(CashRegister.id.desc())))
+    eligible = [
+        item for item in registers
+        if (item.opened_by == user.username and "cash.close.own" in permissions)
+        or (item.opened_by != user.username and "cash.close.others" in permissions)
+    ]
+    if not eligible:
+        return {"status": "CLOSED"}
+    register = eligible[0]
+    return {"id": register.id, "status": register.status,
             "opened_by": register.opened_by, "opened_at": register.opened_at}
 
 
