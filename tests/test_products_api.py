@@ -1403,7 +1403,21 @@ class ProductApiTests(unittest.TestCase):
         self.assertIn(supplier_a.json()["id"], [item["id"] for item in suppliers.json()])
         self.assertNotIn(supplier_b.json()["id"], [item["id"] for item in suppliers.json()])
 
-        denied = self.client.get("/api/selection/products", headers=self.tokens["empresa-b"])
+        with SessionLocal() as db:
+            denied_user = User(
+                company_id="empresa-b", username="operator-selection-denied",
+                password_hash=hash_password("denied-pass"), role="operator",
+            )
+            db.add(denied_user)
+            db.commit()
+
+        denied_login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-b", "username": "operator-selection-denied",
+            "password": "denied-pass",
+        })
+        self.assertEqual(denied_login.status_code, 200, denied_login.text)
+        denied_headers = {"Authorization": "Bearer " + denied_login.json()["access_token"]}
+        denied = self.client.get("/api/selection/products", headers=denied_headers)
         self.assertEqual(denied.status_code, 403)
 
 
