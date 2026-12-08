@@ -595,7 +595,7 @@ def main():
                 mobile_page.get_by_role("button", name="Finalizar venda").click()
                 mobile_page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 mobile_page.get_by_text("Venda #2 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
-                mobile_page.locator("#stock-result").get_by_text("Saldo: 10.000 UN").wait_for()
+                assert "Saldo: 10.000 UN" in mobile_page.locator("#stock-result").inner_text()
                 mobile_page.locator(".pos-cash-tools summary").click()
                 assert mobile_page.locator("#cash-opening-float").is_visible()
                 assert not mobile_errors, f"Erros JavaScript no PDV Android: {mobile_errors!r}"
