@@ -282,7 +282,7 @@ def main():
                 page.get_by_role("button", name="Frente de caixa").click()
                 page.locator(".pos-cash-tools summary").click()
                 page.locator("#cash-opening-float").fill("100.00")
-                page.get_by_role("button", name="Abrir caixa").click()
+                page.get_by_role("button", name="Abrir caixa", exact=True).click()
                 page.get_by_text("Caixa aberto.").wait_for()
                 page.locator("#pos-product-search").fill("E2E-PROD-001")
                 page.locator("#pos-add-form button").click()
