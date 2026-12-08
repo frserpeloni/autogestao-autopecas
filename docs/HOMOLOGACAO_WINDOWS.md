@@ -7,7 +7,7 @@ Esta versão inclui uma frente de caixa funcional para homologação local, inte
 ### Frente de caixa e vendas
 
 - Abertura de caixa com fundo inicial.
-- Busca de produto por SKU ou código de barras.
+- Busca de produto por SKU, código de barras ou descrição.
 - Inclusão de produtos no carrinho, com quantidade e desconto por item.
 - Cálculo de subtotal, descontos e total.
 - Pagamento dividido entre formas diferentes.
@@ -89,7 +89,7 @@ Guarde a senha em local seguro. O script não mostra nem recupera a senha. O boo
 .\scripts\start_windows.ps1
 ```
 
-No computador servidor, abra `http://localhost:8765`. Em outro computador da rede local, abra `http://IP-DO-SERVIDOR:8765`, substituindo pelo IPv4 local do computador servidor. O Firewall do Windows poderá solicitar autorização para a rede privada.
+No computador servidor, abra `http://localhost:8765`. Em outro computador ou celular Android conectado à mesma rede Wi-Fi privada, abra `http://IP-DO-SERVIDOR:8765`, substituindo pelo IPv4 local do computador servidor. No Android, use o Chrome. Não é necessário instalar Python, banco de dados ou servidor no celular. O Firewall do Windows poderá solicitar autorização para a rede privada.
 
 Não configure encaminhamento de portas no roteador. Nesta etapa, o acesso deve permanecer restrito à rede local.
 
