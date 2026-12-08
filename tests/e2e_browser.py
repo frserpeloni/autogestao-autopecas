@@ -322,13 +322,28 @@ def main():
                     ) from error
 
                 context_previous_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                # Simula uma resposta lenta do endpoint de logout. A troca de PDV
+                # deve ativar a nova sessão antes de a revogação anterior responder.
+                page.evaluate("""() => {
+                    const originalFetch = window.fetch.bind(window);
+                    window.__autogestaoOriginalFetch = originalFetch;
+                    window.fetch = (input, init) => {
+                        const url = typeof input === "string" ? input : input.url;
+                        if (url.includes("/api/auth/logout")) {
+                            return new Promise(resolve => {
+                                window.setTimeout(() => resolve(originalFetch(input, init)), 3000);
+                            });
+                        }
+                        return originalFetch(input, init);
+                    };
+                }""")
                 page.get_by_role("button", name="Trocar filial / PDV").click()
                 page.locator("#context-panel").wait_for(state="visible")
                 page.locator("#context-branch").select_option(label="02 · Filial 2")
                 page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
                 page.get_by_role("button", name="Entrar no PDV").click()
                 try:
-                    page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for(timeout=15000)
+                    page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for(timeout=2000)
                 except Exception as error:
                     context_diagnostics = {
                         "context_result": page.locator("#context-result").inner_text(),
@@ -355,17 +370,29 @@ def main():
                         f"diagnostico={context_diagnostics!r}; "
                         f"log_servidor={server_output[-20000:]!r}"
                     ) from error
-                context_revoked_status = page.evaluate(
-                    """async token => {
-                      const response = await fetch('/api/auth/permissions', {
-                        headers: { Authorization: 'Bearer ' + token }
-                      });
-                      return response.status;
-                    }""",
-                    context_previous_token,
-                )
+                context_revocation_deadline = time.time() + 7
+                context_revoked_status = None
+                while time.time() < context_revocation_deadline:
+                    context_revoked_status = page.evaluate(
+                        """async token => {
+                          const response = await fetch('/api/auth/permissions', {
+                            headers: { Authorization: 'Bearer ' + token }
+                          });
+                          return response.status;
+                        }""",
+                        context_previous_token,
+                    )
+                    if context_revoked_status == 401:
+                        break
+                    time.sleep(0.2)
+                page.evaluate("""() => {
+                    if (window.__autogestaoOriginalFetch) {
+                        window.fetch = window.__autogestaoOriginalFetch;
+                        delete window.__autogestaoOriginalFetch;
+                    }
+                }""")
                 assert context_revoked_status == 401, (
-                    "Token anterior deveria ser revogado na troca de PDV, "
+                    "Token anterior deveria ser revogado após a resposta atrasada, "
                     f"recebeu HTTP {context_revoked_status}"
                 )
 
