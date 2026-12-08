@@ -79,7 +79,7 @@ $env:AUTOGESTAO_BOOTSTRAP_PASSWORD = Read-Host "Defina uma senha forte"
 Remove-Item Env:AUTOGESTAO_BOOTSTRAP_PASSWORD
 ```
 
-O bootstrap cria a empresa `tiger` quando necessário, o usuário administrador, a filial `01` (Matriz), o PDV `PDV-01` (Balcão 1) e o acesso do administrador a esse contexto. Em instalações novas, esse contexto já fica disponível após o login.
+Antes de cadastrar os dados iniciais, o bootstrap aplica as migrações versionadas do Alembic até `head`. Em seguida, cria a empresa `tiger` quando necessário, o usuário administrador, a filial `01` (Matriz), o PDV `PDV-01` (Balcão 1) e o acesso do administrador a esse contexto. Em instalações novas, esse contexto já fica disponível após o login.
 
 Guarde a senha em local seguro. O script não mostra nem recupera a senha. O bootstrap não altera uma conta já existente. Se o usuário já existir, ele encerra sem modificar dados.
 
