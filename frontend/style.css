@@ -33,3 +33,4 @@
  .pos-cart-table td:nth-child(3)::before{content:"Preço: ";color:#91a9c9}.pos-cart-table td:nth-child(4)::before{content:"Desconto: ";color:#91a9c9}
  .pos-cart-table td:nth-child(5)::before{content:"Total: ";color:#91a9c9}
 }
+.pos-open-primary{width:100%;min-height:58px;margin:0 0 18px;font-size:18px;background:#20a879;color:#04150f}
