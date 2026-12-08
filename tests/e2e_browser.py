@@ -278,6 +278,7 @@ def main():
                 page.get_by_role("cell", name="Recebida").wait_for()
 
                 page.get_by_role("button", name="Frente de caixa").click()
+                page.locator(".pos-cash-tools summary").click()
                 page.locator("#cash-opening-float").fill("100.00")
                 page.get_by_role("button", name="Abrir caixa").click()
                 page.get_by_text("Caixa aberto.").wait_for()
@@ -559,6 +560,32 @@ def main():
                 page.locator("#permission-reason").fill("Revogação após encerramento da tarefa")
                 page.get_by_role("button", name="Revogar").click()
                 page.get_by_text("Permissão revogada. As sessões anteriores do funcionário foram invalidadas.").wait_for()
+                # Homologação da experiência de venda em tela Android.
+                mobile_page = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+                mobile_errors = []
+                mobile_page.on("pageerror", lambda error: mobile_errors.append(str(error)))
+                mobile_page.goto(BASE_URL, wait_until="networkidle")
+                mobile_page.get_by_label("Empresa / Código").fill("tiger")
+                mobile_page.get_by_label("Usuário").fill("admin")
+                mobile_page.get_by_label("Senha").fill("E2E-Password-2026!")
+                mobile_page.get_by_role("button", name="Entrar").click()
+                mobile_page.locator("#context-panel").wait_for(state="visible")
+                mobile_page.locator("#context-branch").select_option(label="01 · Matriz")
+                mobile_page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
+                mobile_page.get_by_role("button", name="Entrar no PDV").click()
+                mobile_page.locator("#tab-pos").wait_for(state="visible")
+                assert mobile_page.locator('nav button[data-tab="pos"]').is_visible()
+                assert not mobile_page.locator('nav button[data-tab="products"]').is_visible()
+                assert mobile_page.get_by_role("heading", name="Nova venda").is_visible()
+                assert not mobile_page.locator(".pos-cash-tools").evaluate("(node) => node.open")
+                mobile_page.locator("#pos-product-search").fill("Produto E2E")
+                mobile_page.locator("#pos-add-form button").click()
+                mobile_page.get_by_text("Produto adicionado ao carrinho.").wait_for()
+                assert "Produto E2E" in mobile_page.locator("#pos-cart").inner_text()
+                mobile_page.locator(".pos-cash-tools summary").click()
+                assert mobile_page.locator("#cash-opening-float").is_visible()
+                assert not mobile_errors, f"Erros JavaScript no PDV Android: {mobile_errors!r}"
+                mobile_page.close()
                 browser.close()
         finally:
             if server.poll() is None:
