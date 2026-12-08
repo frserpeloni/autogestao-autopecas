@@ -1,12 +1,46 @@
-# Primeira versão de homologação
+# Pacote de homologação local com PDV
 
 ## Escopo desta entrega
 
-A interface web inicial permite autenticar, cadastrar e listar produtos, cadastrar e listar fornecedores, registrar entrada e saída de estoque, consultar saldo e registrar compras com vários itens, consultar compras em aberto e confirmar o recebimento separadamente. O estoque só é atualizado após a confirmação do recebimento.
+Esta versão inclui uma frente de caixa funcional para homologação local, integrada aos cadastros, ao estoque e ao histórico de vendas.
 
-Esta versão não contém PDV, emissão fiscal, contas a pagar/receber, fechamento de caixa, controle completo de permissões ou rotina de backup validada. Não usar em vendas reais nem como banco oficial da loja.
+### Frente de caixa e vendas
 
-## Gerar pacote ZIP de homologação
+- Abertura de caixa com fundo inicial.
+- Busca de produto por SKU ou código de barras.
+- Inclusão de produtos no carrinho, com quantidade e desconto por item.
+- Cálculo de subtotal, descontos e total.
+- Pagamento dividido entre formas diferentes.
+- Formas de pagamento: dinheiro, PIX e cartão.
+- Identificação da máquina de cartão.
+- Autorização de responsável para descontos acima do limite do funcionário.
+- Finalização da venda e baixa automática do estoque.
+- Histórico de vendas e impressão de comprovante não fiscal.
+- Suprimento e sangria de caixa.
+- Fechamento de caixa com resumo de dinheiro, PIX, cartões, suprimentos e sangrias.
+- Separação de caixa, vendas e movimentos pelo contexto de filial e PDV.
+
+### Outros módulos incluídos
+
+- Cadastro e consulta de produtos.
+- Consulta e movimentação de estoque.
+- Cadastro e consulta de fornecedores.
+- Compras com vários itens e recebimento parcial ou integral.
+- Contas a pagar.
+- Usuários, permissões e limites de desconto, conforme o perfil.
+- Seleção de filial e PDV após o login.
+
+### Limites desta versão
+
+- Não emite NF-e, NFC-e ou outro documento fiscal.
+- O comprovante impresso é identificado como não fiscal.
+- Não usar como sistema oficial de vendas nem como banco oficial da loja.
+- Não inserir dados reais de clientes ou credenciais de produção.
+- A rotina de backup ainda não foi validada como procedimento operacional.
+- Python 3.14 não foi validado nesta entrega. O CI desta versão cobre Python 3.11, 3.12 e 3.13.
+- Esta é uma versão de homologação local. Não configura nuvem nem acesso externo.
+
+## Gerar pacote ZIP
 
 Na pasta do projeto, execute:
 
@@ -14,27 +48,27 @@ Na pasta do projeto, execute:
 .\scripts\package_windows.ps1
 ```
 
-O arquivo será gerado em `dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip`. O pacote exclui `.git`, ambientes virtuais, banco local e pastas de cache. A preparação do ambiente e a instalação das dependências continuam sendo feitas no computador de homologação.
+O arquivo será gerado em `dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip`. O pacote exclui `.git`, ambientes virtuais, banco local e pastas de cache.
 
 ## Requisitos
 
 - Windows 10 ou 11.
-- Python 3.11 ou superior.
+- Python 3.11, 3.12 ou 3.13, versões cobertas pelo CI desta entrega.
 - Acesso à internet durante a preparação para baixar dependências.
-- Para outros computadores, rede local entre os equipamentos.
+- Rede local entre os computadores que acessarão o servidor de homologação.
 
-## Preparar
+## Preparar o computador servidor
 
-Abra PowerShell na pasta do projeto e execute:
+Extraia o ZIP. Abra o PowerShell na pasta extraída e execute:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\setup_windows.ps1
 ```
 
-## Criar o primeiro administrador
+## Criar o primeiro administrador e o PDV inicial
 
-Execute no mesmo PowerShell, preenchendo os dados solicitados. A senha precisa ter ao menos 12 caracteres.
+Execute no mesmo PowerShell. A senha precisa ter ao menos 12 caracteres.
 
 ```powershell
 $env:AUTOGESTAO_DATABASE_URL = "sqlite:///./data/autogestao_dev.sqlite3"
@@ -45,22 +79,26 @@ $env:AUTOGESTAO_BOOTSTRAP_PASSWORD = Read-Host "Defina uma senha forte"
 Remove-Item Env:AUTOGESTAO_BOOTSTRAP_PASSWORD
 ```
 
-Guarde a senha em local seguro. O script não mostra nem recupera a senha.
+O bootstrap cria a empresa `tiger` quando necessário, o usuário administrador, a filial `01` (Matriz), o PDV `PDV-01` (Balcão 1) e o acesso do administrador a esse contexto. Em instalações novas, esse contexto já fica disponível após o login.
 
-## Iniciar
+Guarde a senha em local seguro. O script não mostra nem recupera a senha. O bootstrap não altera uma conta já existente. Se o usuário já existir, ele encerra sem modificar dados.
+
+## Iniciar o servidor local
 
 ```powershell
 .\scripts\start_windows.ps1
 ```
 
-No computador servidor, abra http://localhost:8765. Em outro computador da rede, abra http://IP-DO-SERVIDOR:8765, substituindo pelo IPv4 local do computador servidor. O Firewall do Windows poderá solicitar autorização para a rede privada.
+No computador servidor, abra `http://localhost:8765`. Em outro computador da rede local, abra `http://IP-DO-SERVIDOR:8765`, substituindo pelo IPv4 local do computador servidor. O Firewall do Windows poderá solicitar autorização para a rede privada.
+
+Não configure encaminhamento de portas no roteador. Nesta etapa, o acesso deve permanecer restrito à rede local.
 
 ## Dados e segurança
 
-O banco de homologação fica em `data/autogestao_dev.sqlite3`. Faça cópia desse arquivo antes de qualquer teste de atualização. Não coloque dados reais de clientes ou credenciais de produção nesta versão.
+O banco de homologação fica em `data/autogestao_dev.sqlite3`. Faça uma cópia desse arquivo antes de atualizar o pacote. Não misture este banco com dados oficiais da loja.
 
-O segredo de autenticação é gerado a cada inicialização do script. Ao reiniciar o servidor, será necessário entrar novamente. O token de sessão dura uma hora.
+O segredo de autenticação é gerado a cada inicialização do script. Ao reiniciar o servidor, será necessário entrar novamente. O token de sessão dura uma hora; o contexto operacional tem validade própria e é renovado pela interface.
 
-## Validação
+## Validação conhecida
 
-A suíte automatizada roda no GitHub Actions em Windows com Python 3.11, 3.12 e 3.13. O CI também verifica a sintaxe JavaScript da interface. Isso não substitui a instalação e o teste físico no computador da loja. A interface está em fase inicial de homologação.
+O commit de origem passou no GitHub Actions em Windows com quatro verificações aprovadas: Browser E2E, Python 3.11, Python 3.12 e Python 3.13. A geração do pacote ZIP também ocorreu nesse fluxo. A atualização deste guia e do bootstrap precisa passar por nova execução do CI antes de ser tratada como nova versão validada.
