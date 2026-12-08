@@ -92,50 +92,38 @@
         </div>
       </section>
       <section id="tab-pos" class="panel tab hidden">
-        <h2>Frente de caixa</h2>
-        <div class="form-grid">
-          <label>Fundo de caixa (R$)<input id="cash-opening-float" type="number" min="0" step="0.01" value="0.00"></label>
-          <button type="button" id="cash-open">Abrir caixa</button>
-          <button type="button" id="cash-close" class="secondary">Fechar caixa</button>
-          <label>Justificativa, obrigatória ao fechar caixa de outro funcionário<input id="cash-close-reason" maxlength="500"></label>
-        </div>
-        <p id="cash-status" class="result">Caixa fechado.</p>
-        <h3>Adicionar produto</h3>
-        <form id="pos-add-form" class="form-grid">
-          <label>Produto, SKU ou código de barras<input id="pos-product-search" list="pos-product-options" autocomplete="off" required></label>
+        <div class="pos-heading"><div><p class="pos-eyebrow">ATENDIMENTO</p><h2>Nova venda</h2></div><span class="pos-register-badge">Frente de caixa</span></div>
+        <p id="cash-status" class="result pos-cash-status">Verificando situação do caixa.</p>
+        <form id="pos-add-form" class="pos-product-form">
+          <label class="pos-search-label">Produto, código ou nome<input id="pos-product-search" list="pos-product-options" autocomplete="off" placeholder="Digite ou leia o código de barras" required></label>
           <datalist id="pos-product-options"></datalist>
-          <label>Quantidade<input name="quantity" type="number" min="0.001" step="0.001" value="1.000" required></label>
-          <label>Desconto no item (R$)<input name="discount" type="number" min="0" step="0.01" value="0.00" required></label>
-          <button>Adicionar ao carrinho</button>
+          <label class="pos-quantity-label">Quantidade<input name="quantity" type="number" min="0.001" step="0.001" value="1.000" required></label>
+          <button class="pos-add-button">Adicionar produto</button>
+          <details class="pos-advanced"><summary>Desconto no item</summary><label>Desconto (R$)<input name="discount" type="number" min="0" step="0.01" value="0.00" required></label></details>
         </form>
-        <h3>Carrinho</h3>
-        <div class="table-wrap"><table><thead><tr><th>Produto</th><th>Qtd.</th><th>Preço</th><th>Desconto</th><th>Total</th><th></th></tr></thead><tbody id="pos-cart"></tbody></table></div>
-        <p id="pos-total" class="result">Subtotal: R$ 0,00 | Descontos: R$ 0,00 | Total: R$ 0,00</p>
-        <h3>Pagamento</h3>
-        <form id="pos-payment-form">
-          <div id="pos-payment-rows" class="form-grid">
-            <div class="form-grid pos-payment-row">
-              <label>Forma<select name="method"><option value="DINHEIRO">Dinheiro</option><option value="PIX">PIX</option><option value="CARTAO">Cartão</option></select></label>
-              <label>Valor do pagamento (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label>
-              <label>Máquina de cartão<input name="machine" maxlength="80"></label>
+        <section class="pos-cart-section" aria-labelledby="pos-cart-title">
+          <div class="pos-section-heading"><h3 id="pos-cart-title">Itens da venda</h3><span id="pos-cart-count">0 itens</span></div>
+          <div class="table-wrap pos-cart-wrap"><table class="pos-cart-table"><thead><tr><th>Produto</th><th>Qtd.</th><th>Preço</th><th>Desconto</th><th>Total</th><th></th></tr></thead><tbody id="pos-cart"></tbody></table></div>
+          <p id="pos-empty-cart" class="pos-empty-cart">Nenhum produto adicionado.</p>
+          <p id="pos-total" class="result pos-total">Total da venda: R$ 0,00</p>
+        </section>
+        <section class="pos-payment-section"><h3>Receber pagamento</h3>
+          <form id="pos-payment-form">
+            <div id="pos-payment-rows"><div class="pos-payment-row">
+              <label>Forma de pagamento<select name="method"><option value="DINHEIRO">Dinheiro</option><option value="PIX">PIX</option><option value="CARTAO">Cartão</option></select></label>
+              <label>Valor recebido (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label>
+              <label class="pos-machine-field">Máquina, se cartão<input name="machine" maxlength="80"></label>
               <button type="button" class="secondary remove-payment" disabled>Remover</button>
-            </div>
-          </div>
-          <div class="form-grid">
-            <button type="button" id="add-payment" class="secondary">Adicionar forma de pagamento</button>
-            <button type="submit">Finalizar venda</button>
-          </div>
-          <p id="pos-payment-total" class="hint">Pagamentos: R$ 0,00</p>
-        </form>
-        <p class="hint">Descontos acima do limite do operador exigem autorização de administrador ou proprietário. Esta versão ainda não emite documento fiscal.</p>
-        <div id="pos-result" class="result"></div>
-        <h3>Suprimento e sangria</h3>
-        <form id="cash-movement-form" class="form-grid">
-          <label>Tipo<select name="movement_type"><option value="SUPRIMENTO">Suprimento</option><option value="SANGRIA">Sangria</option></select></label>
-          <label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label>
-          <label>Motivo<input name="notes" maxlength="300"></label>
-          <button>Registrar movimento</button>
-        </form>
+            </div></div>
+            <div class="pos-payment-actions"><button type="button" id="add-payment" class="secondary">Adicionar outra forma</button><button type="submit" class="pos-finish-button">Finalizar venda</button></div>
+            <p id="pos-payment-total" class="hint">Pagamentos informados: R$ 0,00</p>
+          </form>
+        </section>
+        <p class="hint">Descontos acima do limite exigem autorização. Esta versão não emite documento fiscal.</p><div id="pos-result" class="result"></div>
+        <details class="pos-cash-tools"><summary>Operações do caixa</summary>
+          <div class="form-grid"><label>Fundo inicial (R$)<input id="cash-opening-float" type="number" min="0" step="0.01" value="0.00"></label><button type="button" id="cash-open">Abrir caixa</button><button type="button" id="cash-close" class="secondary">Fechar caixa</button><label>Justificativa para fechar caixa de outro funcionário<input id="cash-close-reason" maxlength="500"></label></div>
+          <h3>Suprimento e sangria</h3><form id="cash-movement-form" class="form-grid"><label>Tipo<select name="movement_type"><option value="SUPRIMENTO">Suprimento</option><option value="SANGRIA">Sangria</option></select></label><label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Motivo<input name="notes" maxlength="300"></label><button>Registrar movimento</button></form>
+        </details>
       </section>
       <section id="tab-users" class="panel tab hidden">
         <h2>Usuários e permissões</h2>
