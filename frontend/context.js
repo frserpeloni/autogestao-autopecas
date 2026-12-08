@@ -191,9 +191,8 @@
     showApp(false);
   };
 
-  document.querySelector("#logout").onclick = async () => {
+  document.querySelector("#logout").onclick = () => {
     const token = state.token;
-    const revoked = await revokeToken(token);
     state.token = "";
     localStorage.removeItem("autogestao_token");
     localStorage.removeItem("autogestao_context");
@@ -202,7 +201,14 @@
     window.__autogestaoPermissions = [];
     window.__autogestaoRole = "";
     showApp(false);
-    if (!revoked && token) notice("Sessão encerrada neste dispositivo, mas o servidor não confirmou a revogação.", true);
+
+    if (token) {
+      revokeToken(token).then(revoked => {
+        if (!revoked) {
+          notice("Sessão encerrada neste dispositivo, mas o servidor não confirmou a revogação.", true);
+        }
+      });
+    }
   };
 
   async function renewContextIfNeeded() {
