@@ -388,12 +388,22 @@ def main():
                         "Logout não exibiu o painel de login. "
                         f"diagnostico={logout_diagnostics!r}; erros_javascript={page_errors!r}"
                     ) from error
+                assert page.evaluate("localStorage.getItem('autogestao_token')") is None, (
+                    "Logout deveria limpar o token local imediatamente"
+                )
                 revoked_status = page.evaluate(
                     """async token => {
-                      const response = await fetch('/api/auth/permissions', {
-                        headers: { Authorization: 'Bearer ' + token }
-                      });
-                      return response.status;
+                      const deadline = Date.now() + 10000;
+                      let status = 0;
+                      while (Date.now() < deadline) {
+                        const response = await fetch('/api/auth/permissions', {
+                          headers: { Authorization: 'Bearer ' + token }
+                        });
+                        status = response.status;
+                        if (status === 401) return status;
+                        await new Promise(resolve => setTimeout(resolve, 100));
+                      }
+                      return status;
                     }""",
                     logout_token,
                 )
