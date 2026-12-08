@@ -101,7 +101,8 @@ async function refresh(){
  if(hasPermission("purchase.create")&&!hasPermission("product.read")){state.products=await api("/api/selection/products");populatePurchaseProductSelects()}
  if(hasPermission("purchase.read"))await loadPurchases();
  if(hasPermission("user.manage")&&window.__autogestaoRole==="owner")await loadPermissionUsers();
- renderPosOptions();if(hasPermission("cash.read.own_pos")||hasPermission("cash.close.own")||hasPermission("cash.close.others"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true)
+ renderPosOptions();if(hasPermission("cash.read.own_pos")||hasPermission("cash.close.own")||hasPermission("cash.close.others"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true);
+ if(window.matchMedia("(max-width: 720px)").matches){const posTab=document.querySelector('nav button[data-tab="pos"]');if(posTab)posTab.click();}
 }
 $("#login-form").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/auth/login",{method:"POST",body:JSON.stringify(formData(e.target))});state.token=d.access_token;localStorage.setItem("autogestao_token",state.token);await refresh();notice("Acesso autorizado.")}catch(err){notice(err.message,true)}});
 $("#logout").onclick=()=>{state.token="";localStorage.removeItem("autogestao_token");showApp(false)};
@@ -186,13 +187,16 @@ function renderPosCart(){
  const body=$("#pos-cart");
  body.innerHTML=state.posCart.map((item,index)=>'<tr><td>'+esc(item.sku+" · "+item.description)+'</td><td>'+esc(item.quantity.toFixed(3))+'</td><td>'+money(item.unit_price)+'</td><td>'+money(item.discount)+'</td><td>'+money(item.quantity*item.unit_price-item.discount)+'</td><td><button type="button" class="secondary" data-pos-remove="'+index+'">Remover</button></td></tr>').join("");
  const t=posTotals();
- $("#pos-total").textContent="Subtotal: "+money(t.subtotal)+" | Descontos: "+money(t.discount)+" | Total: "+money(t.total);
+ const count=state.posCart.reduce((sum,item)=>sum+Number(item.quantity),0);
+ $("#pos-total").textContent="Total da venda: "+money(t.total);
+ const countNode=$("#pos-cart-count");if(countNode)countNode.textContent=state.posCart.length+" produto(s) · "+count.toLocaleString("pt-BR")+" unidade(s)";
+ const emptyNode=$("#pos-empty-cart");if(emptyNode)emptyNode.classList.toggle("hidden",state.posCart.length>0);
  const rows=[...document.querySelectorAll("#pos-payment-rows .pos-payment-row")];
  if(rows.length===1)rows[0].querySelector("[name=amount]").value=t.total.toFixed(2);
  updatePaymentTotal();
 }
 function renderPosOptions(){
- $("#pos-product-options").innerHTML=state.products.map(p=>'<option value="'+esc(p.sku)+'">'+esc(p.description+" | "+(p.barcode||"sem código"))+'</option>').join("");
+ $("#pos-product-options").innerHTML=state.products.map(p=>'<option value="'+esc(p.sku)+'" label="'+esc(p.description+" | "+(p.barcode||"sem código"))+'"></option>').join("");
 }
 async function refreshCashRegister(){
  const canRead=hasPermission("cash.read.own_pos");
@@ -215,8 +219,10 @@ $("#cash-close").addEventListener("click",async()=>{
 $("#pos-add-form").addEventListener("submit",e=>{
  e.preventDefault();
  const term=$("#pos-product-search").value.trim().toLowerCase();
- const product=state.products.find(p=>p.sku.toLowerCase()===term||(p.barcode||"").toLowerCase()===term);
- if(!product){notice("Produto não localizado. Informe SKU ou código de barras exato.",true);return;}
+ const exact=state.products.find(p=>p.sku.toLowerCase()===term||(p.barcode||"").toLowerCase()===term);
+ const matches=exact?[exact]:state.products.filter(p=>p.description.toLowerCase().includes(term)||p.sku.toLowerCase().includes(term)||(p.barcode||"").toLowerCase().includes(term));
+ const product=matches.length===1?matches[0]:null;
+ if(!product){notice(matches.length>1?"Há vários produtos com esse nome. Digite o SKU ou leia o código de barras.":"Produto não localizado. Confira o nome, SKU ou código de barras.",true);return;}
  const d=formData(e.target),quantity=Number(d.quantity),discount=Number(d.discount||0),unit_price=Number(product.sale_price||0);
  if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(discount)||discount<0){notice("Quantidade ou desconto inválido.",true);return;}
  const gross=quantity*unit_price;
