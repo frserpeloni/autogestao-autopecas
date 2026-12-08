@@ -287,7 +287,7 @@ def main():
                 page.get_by_text("Produto adicionado ao carrinho.").wait_for()
                 page.locator("#pos-payment-form [name='amount']").wait_for()
                 page.locator("#pos-payment-rows .pos-payment-row [name='amount']").fill("10.00")
-                page.get_by_role("button", name="Adicionar forma de pagamento").click()
+                page.get_by_role("button", name="Adicionar outra forma").click()
                 second_payment = page.locator("#pos-payment-rows .pos-payment-row").nth(1)
                 second_payment.locator("[name='method']").select_option("CARTAO")
                 second_payment.locator("[name='amount']").fill("10.00")
