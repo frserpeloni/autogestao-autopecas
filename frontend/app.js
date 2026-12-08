@@ -203,13 +203,22 @@ async function refreshCashRegister(){
  const current=await api(canRead?"/api/cash-registers/current":"/api/cash-registers/closable");
  state.registerId=current.id||null;
  if(canRead)$("#cash-status").textContent=current.status==="OPEN"?"Caixa #"+current.id+" aberto por "+current.opened_by+" desde "+new Date(current.opened_at).toLocaleString("pt-BR"):"Caixa fechado.";
- $("#cash-open").disabled=!hasPermission("cash.open")||!!state.registerId;
+ const canOpen=hasPermission("cash.open");
+ $("#cash-open").disabled=!canOpen||!!state.registerId;
+ $("#cash-open-primary").classList.toggle("hidden",!!state.registerId||!canOpen);
  $("#cash-close").disabled=!state.registerId;
 }
-$("#cash-open").addEventListener("click",async()=>{
- try{const opening_float=$("#cash-opening-float").value||"0.00";const r=await api("/api/cash-registers",{method:"POST",body:JSON.stringify({opening_float})});state.registerId=r.id;await refreshCashRegister();notice("Caixa aberto.");}
- catch(err){notice(err.message,true)}
-});
+async function openCashRegister(){
+ try{
+  const opening_float=$("#cash-opening-float").value||"0.00";
+  const r=await api("/api/cash-registers",{method:"POST",body:JSON.stringify({opening_float})});
+  state.registerId=r.id;
+  await refreshCashRegister();
+  notice("Caixa aberto. Inicie o atendimento.");
+ }catch(err){notice(err.message,true)}
+}
+$("#cash-open").addEventListener("click",openCashRegister);
+$("#cash-open-primary").addEventListener("click",openCashRegister);
 $("#cash-close").addEventListener("click",async()=>{
  if(!state.registerId)return;
  if(!window.confirm("Fechar o caixa agora?"))return;
