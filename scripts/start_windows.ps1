@@ -6,7 +6,10 @@ if (-not (Test-Path $Python)) {
     throw "Ambiente não preparado. Execute primeiro: .\scripts\setup_windows.ps1"
 }
 $env:AUTOGESTAO_ENV = "development"
-$env:AUTOGESTAO_AUTO_CREATE_SCHEMA = "true"
+$env:AUTOGESTAO_AUTO_CREATE_SCHEMA = "false"
+Write-Host "Aplicando migrações versionadas do banco..." -ForegroundColor Cyan
+& $Python -m alembic upgrade head
+if ($LASTEXITCODE -ne 0) { throw "Falha ao aplicar as migrações do banco. O servidor não será iniciado." }
 $env:AUTOGESTAO_DATABASE_URL = "sqlite:///./data/autogestao_dev.sqlite3"
 if (-not $env:AUTOGESTAO_AUTH_SECRET) {
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
