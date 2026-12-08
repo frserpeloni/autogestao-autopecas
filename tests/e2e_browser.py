@@ -154,11 +154,13 @@ def main():
             cwd=ROOT, env=env, check=True,
         )
         seed_operational_context(python, env)
+        server_log_path = Path(temp_dir) / "server.log"
+        server_log = server_log_path.open("w", encoding="utf-8")
         server = subprocess.Popen(
             [python, "-m", "uvicorn", "backend.app.main:app",
              "--host", "127.0.0.1", "--port", "8765"],
             cwd=ROOT, env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            stdout=server_log, stderr=subprocess.STDOUT, text=True,
         )
         try:
             wait_for_server(server)
@@ -309,7 +311,9 @@ def main():
                     except subprocess.TimeoutExpired:
                         server.kill()
                         server.wait(timeout=5)
-                    server_output = server.stdout.read() if server.stdout else ""
+                    server_log.flush()
+                    server_log.close()
+                    server_output = server_log_path.read_text(encoding="utf-8", errors="replace")
                     raise AssertionError(
                         "Falha no fechamento do caixa. "
                         f"aviso={notice_error!r}; resultado={result_text!r}; "
@@ -318,13 +322,28 @@ def main():
                     ) from error
 
                 context_previous_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                # Simula uma resposta lenta do endpoint de logout. A troca de PDV
+                # deve ativar a nova sessão antes de a revogação anterior responder.
+                page.evaluate("""() => {
+                    const originalFetch = window.fetch.bind(window);
+                    window.__autogestaoOriginalFetch = originalFetch;
+                    window.fetch = (input, init) => {
+                        const url = typeof input === "string" ? input : input.url;
+                        if (url.includes("/api/auth/logout")) {
+                            return new Promise(resolve => {
+                                window.setTimeout(() => resolve(originalFetch(input, init)), 3000);
+                            });
+                        }
+                        return originalFetch(input, init);
+                    };
+                }""")
                 page.get_by_role("button", name="Trocar filial / PDV").click()
                 page.locator("#context-panel").wait_for(state="visible")
                 page.locator("#context-branch").select_option(label="02 · Filial 2")
                 page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
                 page.get_by_role("button", name="Entrar no PDV").click()
                 try:
-                    page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for(timeout=15000)
+                    page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for(timeout=2000)
                 except Exception as error:
                     context_diagnostics = {
                         "context_result": page.locator("#context-result").inner_text(),
@@ -343,54 +362,96 @@ def main():
                     except subprocess.TimeoutExpired:
                         server.kill()
                         server.wait(timeout=5)
-                    server_output = server.stdout.read() if server.stdout else ""
+                    server_log.flush()
+                    server_log.close()
+                    server_output = server_log_path.read_text(encoding="utf-8", errors="replace")
                     raise AssertionError(
                         "Falha ao confirmar a nova sessão operacional. "
                         f"diagnostico={context_diagnostics!r}; "
                         f"log_servidor={server_output[-20000:]!r}"
                     ) from error
-                context_revoked_status = page.evaluate(
-                    """async token => {
-                      const response = await fetch('/api/auth/permissions', {
-                        headers: { Authorization: 'Bearer ' + token }
-                      });
-                      return response.status;
-                    }""",
-                    context_previous_token,
-                )
+                context_revocation_deadline = time.time() + 7
+                context_revoked_status = None
+                while time.time() < context_revocation_deadline:
+                    context_revoked_status = page.evaluate(
+                        """async token => {
+                          const response = await fetch('/api/auth/permissions', {
+                            headers: { Authorization: 'Bearer ' + token }
+                          });
+                          return response.status;
+                        }""",
+                        context_previous_token,
+                    )
+                    if context_revoked_status == 401:
+                        break
+                    time.sleep(0.2)
+                page.evaluate("""() => {
+                    if (window.__autogestaoOriginalFetch) {
+                        window.fetch = window.__autogestaoOriginalFetch;
+                        delete window.__autogestaoOriginalFetch;
+                    }
+                }""")
                 assert context_revoked_status == 401, (
-                    "Token anterior deveria ser revogado na troca de PDV, "
+                    "Token anterior deveria ser revogado após a resposta atrasada, "
                     f"recebeu HTTP {context_revoked_status}"
                 )
 
                 logout_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                # Logout local deve ser imediato, mesmo se o servidor demorar a revogar.
+                page.evaluate("""() => {
+                    const originalFetch = window.fetch.bind(window);
+                    window.__autogestaoLogoutOriginalFetch = originalFetch;
+                    window.fetch = (input, init) => {
+                        const url = typeof input === "string" ? input : input.url;
+                        if (url.includes("/api/auth/logout")) {
+                            return new Promise(resolve => {
+                                window.setTimeout(() => resolve(originalFetch(input, init)), 3000);
+                            });
+                        }
+                        return originalFetch(input, init);
+                    };
+                }""")
                 page.get_by_role("button", name="Sair").click()
                 try:
-                    page.locator("#login-panel").wait_for(state="visible", timeout=10000)
+                    page.locator("#login-panel").wait_for(state="visible", timeout=2000)
                 except Exception as error:
                     logout_diagnostics = page.evaluate("""() => ({
                         login_class: document.querySelector('#login-panel')?.className,
                         app_class: document.querySelector('#app-panel')?.className,
                         context_class: document.querySelector('#context-panel')?.className,
-                        logout_class: document.querySelector('#logout')?.className,
                         token: localStorage.getItem('autogestao_token'),
                         context: localStorage.getItem('autogestao_context'),
-                        notice: document.querySelector('#notice')?.innerText,
-                        active_context: document.querySelector('#active-context')?.innerText
+                        notice: document.querySelector('#notice')?.innerText
                     })""")
                     raise AssertionError(
-                        "Logout não exibiu o painel de login. "
+                        "Logout local ficou aguardando a resposta do servidor. "
                         f"diagnostico={logout_diagnostics!r}; erros_javascript={page_errors!r}"
                     ) from error
+                assert page.evaluate("localStorage.getItem('autogestao_token')") is None, (
+                    "Logout deveria limpar o token local imediatamente"
+                )
                 revoked_status = page.evaluate(
                     """async token => {
-                      const response = await fetch('/api/auth/permissions', {
-                        headers: { Authorization: 'Bearer ' + token }
-                      });
-                      return response.status;
+                      const deadline = Date.now() + 8000;
+                      let status = 0;
+                      while (Date.now() < deadline) {
+                        const response = await fetch('/api/auth/permissions', {
+                          headers: { Authorization: 'Bearer ' + token }
+                        });
+                        status = response.status;
+                        if (status === 401) return status;
+                        await new Promise(resolve => setTimeout(resolve, 100));
+                      }
+                      return status;
                     }""",
                     logout_token,
                 )
+                page.evaluate("""() => {
+                    if (window.__autogestaoLogoutOriginalFetch) {
+                        window.fetch = window.__autogestaoLogoutOriginalFetch;
+                        delete window.__autogestaoLogoutOriginalFetch;
+                    }
+                }""")
                 assert revoked_status == 401, f"Token deveria ser revogado após logout, recebeu HTTP {revoked_status}"
                 page.get_by_label("Empresa / Código").fill("tiger")
                 page.get_by_label("Usuário").fill("operator-e2e")
@@ -419,7 +480,9 @@ def main():
                     except subprocess.TimeoutExpired:
                         server.kill()
                         server.wait(timeout=5)
-                    server_output = server.stdout.read() if server.stdout else ""
+                    server_log.flush()
+                    server_log.close()
+                    server_output = server_log_path.read_text(encoding="utf-8", errors="replace")
                     raise AssertionError(
                         "Falha ao ativar contexto do OPERATOR. "
                         f"contexto={context_error!r}; aviso={notice_error!r}; "
@@ -472,7 +535,9 @@ def main():
                     except subprocess.TimeoutExpired:
                         server.kill()
                         server.wait(timeout=5)
-                    server_output = server.stdout.read() if server.stdout else ""
+                    server_log.flush()
+                    server_log.close()
+                    server_output = server_log_path.read_text(encoding="utf-8", errors="replace")
                     raise AssertionError(
                         "Falha ao ativar contexto do OWNER. "
                         f"contexto={context_error!r}; aviso={notice_error!r}; "
@@ -487,7 +552,10 @@ def main():
                 page.locator("#permission-reason").fill("Permissão temporária para apoio de compras")
                 page.get_by_role("button", name="Conceder permissão").click()
                 page.get_by_text("Permissão concedida. As sessões anteriores do funcionário foram invalidadas.").wait_for()
-                page.get_by_text("purchase.read").wait_for()
+                effective_permissions = page.locator("#permission-effective-list").inner_text()
+                assert "purchase.read" in effective_permissions.split(" · "), (
+                    "A permissão purchase.read deveria constar na lista de permissões efetivas."
+                )
                 page.locator("#permission-reason").fill("Revogação após encerramento da tarefa")
                 page.get_by_role("button", name="Revogar").click()
                 page.get_by_text("Permissão revogada. As sessões anteriores do funcionário foram invalidadas.").wait_for()
@@ -500,8 +568,8 @@ def main():
                 except subprocess.TimeoutExpired:
                     server.kill()
                     server.wait(timeout=5)
-            if server.stdout:
-                server.stdout.close()
+            if not server_log.closed:
+                server_log.close()
 
 if __name__ == "__main__":
     main()

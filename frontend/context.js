@@ -148,17 +148,23 @@
         method: "POST",
         body: JSON.stringify({ branch_id: branchId, pos_id: posId })
       });
-      const previousRevoked = await revokeToken(previousToken);
       state.token = result.access_token;
       localStorage.setItem("autogestao_token", state.token);
+      // A nova sessão deve ser ativada sem aguardar a revogação da anterior.
+      const previousRevocation = previousToken
+        ? revokeToken(previousToken)
+        : Promise.resolve(true);
       localStorage.setItem("autogestao_context", JSON.stringify({ branch_id: branchId, pos_id: posId }));
       await applyPermissionVisibility();
       contextLabel.textContent = "Empresa: " + result.context.company_id + " | Filial: " + result.context.branch_name + " | PDV: " + result.context.pos_name;
       contextPanel.classList.add("hidden");
       showApp(true);
-      notice(previousRevoked || !previousToken
-        ? "Contexto operacional selecionado."
-        : "Novo contexto selecionado, mas a sessão anterior não teve revogação confirmada.", !previousRevoked && !!previousToken);
+      notice("Contexto operacional selecionado.");
+      previousRevocation.then(previousRevoked => {
+        if (!previousRevoked) {
+          notice("Novo contexto selecionado, mas a sessão anterior não teve revogação confirmada.", true);
+        }
+      });
       try {
         await originalRefresh();
       } catch (refreshError) {
