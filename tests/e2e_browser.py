@@ -507,7 +507,10 @@ def main():
                 page.locator("#permission-reason").fill("Permissão temporária para apoio de compras")
                 page.get_by_role("button", name="Conceder permissão").click()
                 page.get_by_text("Permissão concedida. As sessões anteriores do funcionário foram invalidadas.").wait_for()
-                page.get_by_text("purchase.read").wait_for()
+                effective_permissions = page.locator("#permission-effective-list").inner_text()
+                assert "purchase.read" in effective_permissions.split(" · "), (
+                    "A permissão purchase.read deveria constar na lista de permissões efetivas."
+                )
                 page.locator("#permission-reason").fill("Revogação após encerramento da tarefa")
                 page.get_by_role("button", name="Revogar").click()
                 page.get_by_text("Permissão revogada. As sessões anteriores do funcionário foram invalidadas.").wait_for()
