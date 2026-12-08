@@ -588,6 +588,15 @@ def main():
                 mobile_page.locator("#pos-add-form button").click()
                 mobile_page.get_by_text("Produto adicionado ao carrinho.").wait_for()
                 assert "Produto E2E" in mobile_page.locator("#pos-cart").inner_text()
+                # Concluir a venda no próprio viewport Android e validar a baixa de estoque.
+                mobile_payment = mobile_page.locator("#pos-payment-rows .pos-payment-row").first
+                mobile_payment.locator("[name=method]").select_option("PIX")
+                mobile_payment.locator("[name=amount]").fill("20.00")
+                mobile_page.get_by_role("button", name="Finalizar venda").click()
+                mobile_page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
+                mobile_page.get_by_text("Venda #2 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
+                page.get_by_role("button", name="Estoque").click()
+                page.get_by_text("Saldo: 10.000 UN").wait_for()
                 mobile_page.locator(".pos-cash-tools summary").click()
                 assert mobile_page.locator("#cash-opening-float").is_visible()
                 assert not mobile_errors, f"Erros JavaScript no PDV Android: {mobile_errors!r}"
