@@ -12,7 +12,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import select
 
-from backend.app.database import Base, engine, SessionLocal
+from backend.app.database import SessionLocal
 from backend.app.models import (
     Branch,
     Company,
