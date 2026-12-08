@@ -149,9 +149,11 @@ def main():
             "AUTOGESTAO_BOOTSTRAP_PASSWORD": "E2E-Password-2026!",
         })
         python = os.environ.get("PYTHON", "python")
+        bootstrap_env = env.copy()
+        bootstrap_env.pop("PYTHONPATH", None)
         subprocess.run(
             [python, "scripts/bootstrap_admin.py"],
-            cwd=ROOT, env=env, check=True,
+            cwd=ROOT, env=bootstrap_env, check=True,
         )
         seed_operational_context(python, env)
         server_log_path = Path(temp_dir) / "server.log"
