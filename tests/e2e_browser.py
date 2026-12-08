@@ -66,6 +66,39 @@ with SessionLocal() as db:
             granted_by_user_id=user.id, reason="Fixture E2E",
             created_at=datetime.now(timezone.utc),
         ))
+    # A segunda filial e o segundo PDV são necessários para testar a troca
+    # real de contexto. O usuário admin recebe acesso explícito à filial.
+    second_branch = db.scalar(select(Branch).where(
+        Branch.company_id == "tiger", Branch.code == "02"
+    ))
+    if second_branch is None:
+        second_branch = Branch(company_id="tiger", code="02", name="Filial 2")
+        db.add(second_branch)
+        db.flush()
+    second_pos = db.scalar(select(PointOfSale).where(
+        PointOfSale.company_id == "tiger",
+        PointOfSale.branch_id == second_branch.id,
+        PointOfSale.code == "PDV-02",
+    ))
+    if second_pos is None:
+        second_pos = PointOfSale(
+            company_id="tiger", branch_id=second_branch.id,
+            code="PDV-02", name="Balcão 2",
+        )
+        db.add(second_pos)
+        db.flush()
+    second_access = db.scalar(select(UserBranchAccess).where(
+        UserBranchAccess.company_id == "tiger",
+        UserBranchAccess.user_id == user.id,
+        UserBranchAccess.branch_id == second_branch.id,
+        UserBranchAccess.revoked_at.is_(None),
+    ))
+    if second_access is None:
+        db.add(UserBranchAccess(
+            company_id="tiger", user_id=user.id, branch_id=second_branch.id,
+            granted_by_user_id=user.id, reason="Fixture E2E troca de contexto",
+            created_at=datetime.now(timezone.utc),
+        ))
     owner = db.scalar(select(User).where(User.company_id == "tiger", User.username == "owner-e2e"))
     if owner is None:
         owner = User(
@@ -284,7 +317,81 @@ def main():
                         f"log_servidor={server_output[-16000:]!r}"
                     ) from error
 
+                context_previous_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                page.get_by_role("button", name="Trocar filial / PDV").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="02 · Filial 2")
+                page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                try:
+                    page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for(timeout=15000)
+                except Exception as error:
+                    context_diagnostics = {
+                        "context_result": page.locator("#context-result").inner_text(),
+                        "notice": page.locator("#notice").inner_text(),
+                        "active_context": page.locator("#active-context").inner_text(),
+                        "branch_options": page.locator("#context-branch").locator("option").all_text_contents(),
+                        "selected_branch": page.locator("#context-branch").input_value(),
+                        "pos_options": page.locator("#context-pos").locator("option").all_text_contents(),
+                        "selected_pos": page.locator("#context-pos").input_value(),
+                        "local_context": page.evaluate("localStorage.getItem('autogestao_context')"),
+                        "page_errors": page_errors,
+                    }
+                    server.terminate()
+                    try:
+                        server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+                        server.wait(timeout=5)
+                    server_output = server.stdout.read() if server.stdout else ""
+                    raise AssertionError(
+                        "Falha ao confirmar a nova sessão operacional. "
+                        f"diagnostico={context_diagnostics!r}; "
+                        f"log_servidor={server_output[-20000:]!r}"
+                    ) from error
+                context_revoked_status = page.evaluate(
+                    """async token => {
+                      const response = await fetch('/api/auth/permissions', {
+                        headers: { Authorization: 'Bearer ' + token }
+                      });
+                      return response.status;
+                    }""",
+                    context_previous_token,
+                )
+                assert context_revoked_status == 401, (
+                    "Token anterior deveria ser revogado na troca de PDV, "
+                    f"recebeu HTTP {context_revoked_status}"
+                )
+
+                logout_token = page.evaluate("localStorage.getItem('autogestao_token')")
                 page.get_by_role("button", name="Sair").click()
+                try:
+                    page.locator("#login-panel").wait_for(state="visible", timeout=10000)
+                except Exception as error:
+                    logout_diagnostics = page.evaluate("""() => ({
+                        login_class: document.querySelector('#login-panel')?.className,
+                        app_class: document.querySelector('#app-panel')?.className,
+                        context_class: document.querySelector('#context-panel')?.className,
+                        logout_class: document.querySelector('#logout')?.className,
+                        token: localStorage.getItem('autogestao_token'),
+                        context: localStorage.getItem('autogestao_context'),
+                        notice: document.querySelector('#notice')?.innerText,
+                        active_context: document.querySelector('#active-context')?.innerText
+                    })""")
+                    raise AssertionError(
+                        "Logout não exibiu o painel de login. "
+                        f"diagnostico={logout_diagnostics!r}; erros_javascript={page_errors!r}"
+                    ) from error
+                revoked_status = page.evaluate(
+                    """async token => {
+                      const response = await fetch('/api/auth/permissions', {
+                        headers: { Authorization: 'Bearer ' + token }
+                      });
+                      return response.status;
+                    }""",
+                    logout_token,
+                )
+                assert revoked_status == 401, f"Token deveria ser revogado após logout, recebeu HTTP {revoked_status}"
                 page.get_by_label("Empresa / Código").fill("tiger")
                 page.get_by_label("Usuário").fill("operator-e2e")
                 page.get_by_label("Senha").fill("Operator-E2E-Password-2026!")
@@ -395,3 +502,6 @@ def main():
                     server.wait(timeout=5)
             if server.stdout:
                 server.stdout.close()
+
+if __name__ == "__main__":
+    main()

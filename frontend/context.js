@@ -20,6 +20,15 @@
   contextLabel.className = "hint";
   document.querySelector("#app-panel").prepend(contextLabel);
 
+  const switchContextButton = document.createElement("button");
+  switchContextButton.type = "button";
+  switchContextButton.className = "secondary";
+  switchContextButton.textContent = "Trocar filial / PDV";
+  switchContextButton.addEventListener("click", () => {
+    loadContexts().catch(error => notice(error.message, true));
+  });
+  contextLabel.after(switchContextButton);
+
   let availableContexts = [];
   let renewing = false;
 
@@ -83,6 +92,19 @@
     }
   }
 
+  async function revokeToken(token) {
+    if (!token) return true;
+    try {
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token }
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
   function showContextPanel(show) {
     contextPanel.classList.toggle("hidden", !show);
     document.querySelector("#login-panel").classList.add("hidden");
@@ -120,20 +142,28 @@
     event.preventDefault();
     const branchId = Number(document.querySelector("#context-branch").value);
     const posId = Number(document.querySelector("#context-pos").value);
+    const previousToken = state.token;
     try {
       const result = await originalApi("/api/auth/context", {
         method: "POST",
         body: JSON.stringify({ branch_id: branchId, pos_id: posId })
       });
+      const previousRevoked = await revokeToken(previousToken);
       state.token = result.access_token;
       localStorage.setItem("autogestao_token", state.token);
       localStorage.setItem("autogestao_context", JSON.stringify({ branch_id: branchId, pos_id: posId }));
       await applyPermissionVisibility();
-      showApp(true);
-      contextPanel.classList.add("hidden");
-      await originalRefresh();
       contextLabel.textContent = "Empresa: " + result.context.company_id + " | Filial: " + result.context.branch_name + " | PDV: " + result.context.pos_name;
-      notice("Contexto operacional selecionado.");
+      contextPanel.classList.add("hidden");
+      showApp(true);
+      notice(previousRevoked || !previousToken
+        ? "Contexto operacional selecionado."
+        : "Novo contexto selecionado, mas a sessão anterior não teve revogação confirmada.", !previousRevoked && !!previousToken);
+      try {
+        await originalRefresh();
+      } catch (refreshError) {
+        notice("Contexto operacional selecionado. Falha ao atualizar os dados da tela: " + refreshError.message, true);
+      }
     } catch (error) {
       document.querySelector("#context-result").textContent = error.message;
       notice(error.message, true);
@@ -161,12 +191,25 @@
     showApp(false);
   };
 
-  document.querySelector("#logout").addEventListener("click", () => {
+  document.querySelector("#logout").onclick = () => {
+    const token = state.token;
+    state.token = "";
+    localStorage.removeItem("autogestao_token");
     localStorage.removeItem("autogestao_context");
     contextPanel.classList.add("hidden");
     contextLabel.textContent = "";
     window.__autogestaoPermissions = [];
-  });
+    window.__autogestaoRole = "";
+    showApp(false);
+
+    if (token) {
+      revokeToken(token).then(revoked => {
+        if (!revoked) {
+          notice("Sessão encerrada neste dispositivo, mas o servidor não confirmou a revogação.", true);
+        }
+      });
+    }
+  };
 
   async function renewContextIfNeeded() {
     if (renewing || !state.token) return;
