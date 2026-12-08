@@ -397,22 +397,34 @@ def main():
                 )
 
                 logout_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                # Logout local deve ser imediato, mesmo se o servidor demorar a revogar.
+                page.evaluate("""() => {
+                    const originalFetch = window.fetch.bind(window);
+                    window.__autogestaoLogoutOriginalFetch = originalFetch;
+                    window.fetch = (input, init) => {
+                        const url = typeof input === "string" ? input : input.url;
+                        if (url.includes("/api/auth/logout")) {
+                            return new Promise(resolve => {
+                                window.setTimeout(() => resolve(originalFetch(input, init)), 3000);
+                            });
+                        }
+                        return originalFetch(input, init);
+                    };
+                }""")
                 page.get_by_role("button", name="Sair").click()
                 try:
-                    page.locator("#login-panel").wait_for(state="visible", timeout=10000)
+                    page.locator("#login-panel").wait_for(state="visible", timeout=2000)
                 except Exception as error:
                     logout_diagnostics = page.evaluate("""() => ({
                         login_class: document.querySelector('#login-panel')?.className,
                         app_class: document.querySelector('#app-panel')?.className,
                         context_class: document.querySelector('#context-panel')?.className,
-                        logout_class: document.querySelector('#logout')?.className,
                         token: localStorage.getItem('autogestao_token'),
                         context: localStorage.getItem('autogestao_context'),
-                        notice: document.querySelector('#notice')?.innerText,
-                        active_context: document.querySelector('#active-context')?.innerText
+                        notice: document.querySelector('#notice')?.innerText
                     })""")
                     raise AssertionError(
-                        "Logout não exibiu o painel de login. "
+                        "Logout local ficou aguardando a resposta do servidor. "
                         f"diagnostico={logout_diagnostics!r}; erros_javascript={page_errors!r}"
                     ) from error
                 assert page.evaluate("localStorage.getItem('autogestao_token')") is None, (
@@ -420,7 +432,7 @@ def main():
                 )
                 revoked_status = page.evaluate(
                     """async token => {
-                      const deadline = Date.now() + 10000;
+                      const deadline = Date.now() + 8000;
                       let status = 0;
                       while (Date.now() < deadline) {
                         const response = await fetch('/api/auth/permissions', {
@@ -434,6 +446,12 @@ def main():
                     }""",
                     logout_token,
                 )
+                page.evaluate("""() => {
+                    if (window.__autogestaoLogoutOriginalFetch) {
+                        window.fetch = window.__autogestaoLogoutOriginalFetch;
+                        delete window.__autogestaoLogoutOriginalFetch;
+                    }
+                }""")
                 assert revoked_status == 401, f"Token deveria ser revogado após logout, recebeu HTTP {revoked_status}"
                 page.get_by_label("Empresa / Código").fill("tiger")
                 page.get_by_label("Usuário").fill("operator-e2e")
