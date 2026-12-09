@@ -591,6 +591,7 @@ def main():
                 mobile_page.locator("#pos-product-search").fill("Produto E2E")
                 mobile_page.locator("#pos-add-form button").click()
                 mobile_page.get_by_text("Produto adicionado ao carrinho.").wait_for()
+                assert mobile_page.locator("#pos-product-search").evaluate("(node) => document.activeElement === node")
                 assert "Produto E2E" in mobile_page.locator("#pos-cart").inner_text()
                 # Concluir a venda no próprio viewport Android e validar a baixa de estoque.
                 mobile_page.get_by_role("button", name="FINALIZAR VENDA").click()
