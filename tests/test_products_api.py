@@ -406,6 +406,7 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(incoming.status_code, 201, incoming.text)
         payload = {
             "idempotency_key":"teste-venda-pdv-0001",
+            "register_id":opened.json()["id"],
             "items":[{"product_id":product_id,"quantity":"2.000","discount":"0.00"}],
             "payments":[{"method":"DINHEIRO","amount":"20.00"}]
         }
@@ -416,6 +417,11 @@ class ProductApiTests(unittest.TestCase):
         duplicate = self.client.post("/api/sales", headers=headers, json=payload)
         self.assertEqual(duplicate.status_code, 201, duplicate.text)
         self.assertEqual(duplicate.json()["id"], sale.json()["id"])
+        mismatched_register_retry = self.client.post("/api/sales", headers=headers, json={
+            **payload,
+            "register_id": opened.json()["id"] + 999,
+        })
+        self.assertEqual(mismatched_register_retry.status_code, 409, mismatched_register_retry.text)
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "3.000")
         closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
