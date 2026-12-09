@@ -10,7 +10,7 @@ class ProductCsvImportApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
-        os.environ["AUTOGESTAO_DATABASE_URL"] = "sqlite:///" + str(Path(cls.temp.name) / "csv_import.sqlite3").replace("\\\\", "/")
+        os.environ["AUTOGESTAO_DATABASE_URL"] = "sqlite:///" + (Path(cls.temp.name) / "csv_import.sqlite3").as_posix()
         os.environ["AUTOGESTAO_AUTO_CREATE_SCHEMA"] = "true"
         os.environ["AUTOGESTAO_AUTH_SECRET"] = "test-secret-for-csv-import-32-bytes"
         from backend.app.main import app
