@@ -608,7 +608,7 @@ def main():
                 receipt_popup.wait_for_load_state("load")
                 receipt_text = receipt_popup.locator("body").inner_text()
                 # Intl.NumberFormat pode inserir espaço inseparável entre R$ e o valor.
-                normalized_receipt_text = receipt_text.replace("\\u00a0", " ")
+                normalized_receipt_text = receipt_text.replace("\u00a0", " ")
                 assert "COMPROVANTE NÃO FISCAL" in normalized_receipt_text
                 assert "Venda #2" in normalized_receipt_text
                 assert "E2E-PROD-001 · Produto E2E" in normalized_receipt_text
