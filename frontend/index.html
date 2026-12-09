@@ -92,11 +92,11 @@
         </div>
       </section>
       <section id="tab-pos" class="panel tab hidden">
-        <div class="pos-heading"><div><p class="pos-eyebrow">ATENDIMENTO</p><h2>Nova venda</h2></div><span class="pos-register-badge">Frente de caixa</span></div>
+        <div class="pos-mobile-brand"><div class="pos-brand-name">SERMA<span>X</span><small>AUTOGESTÃO</small></div><div class="pos-brand-status"><span class="pos-register-icon">▣</span><strong id="pos-mobile-cash">CAIXA</strong></div></div><div class="pos-heading"><div><p class="pos-eyebrow">PDV</p><h2>Frente de Caixa</h2></div></div>
         <p id="cash-status" class="result pos-cash-status">Verificando situação do caixa.</p>
         <button type="button" id="cash-open-primary" class="pos-open-primary hidden">Abrir caixa para iniciar as vendas</button>
         <form id="pos-add-form" class="pos-product-form">
-          <label class="pos-search-label">Localizar item<input id="pos-product-search" list="pos-product-options" autocomplete="off" placeholder="Digite o código ou leia a etiqueta" required></label>
+          <label class="pos-search-label"><span class="pos-scan-icon">▥</span><input id="pos-product-search" list="pos-product-options" autocomplete="off" placeholder="Leia o código ou pesquise o produto..." required></label>
           <datalist id="pos-product-options"></datalist>
           <label class="pos-quantity-label">Quantidade<input name="quantity" type="number" min="0.001" step="0.001" value="1.000" required></label>
           <button class="pos-add-button">Adicionar produto</button>
@@ -108,7 +108,7 @@
           <p id="pos-empty-cart" class="pos-empty-cart">Nenhum produto adicionado.</p>
           <p id="pos-total" class="result pos-total">Total da venda: R$ 0,00</p>
         </section>
-        <section class="pos-payment-section"><h3>Receber pagamento</h3>
+        <button type="button" id="pos-start-payment" class="pos-finish-button pos-start-payment">▣ &nbsp; FINALIZAR VENDA</button><section class="pos-payment-section" id="pos-payment-stage"><div class="pos-payment-title"><h3>Pagamento</h3><button type="button" id="pos-payment-back" class="secondary">Voltar à venda</button></div>
           <form id="pos-payment-form">
             <div id="pos-payment-rows"><div class="pos-payment-row">
               <label>Forma de pagamento<select name="method"><option value="DINHEIRO">Dinheiro</option><option value="PIX">PIX</option><option value="CARTAO">Cartão</option></select></label>
@@ -116,7 +116,7 @@
               <label class="pos-machine-field">Máquina, se cartão<input name="machine" maxlength="80"></label>
               <button type="button" class="secondary remove-payment" disabled>Remover</button>
             </div></div>
-            <div class="pos-payment-actions"><button type="button" id="add-payment" class="secondary">Adicionar outra forma</button><button type="submit" class="pos-finish-button">Finalizar venda</button></div>
+            <div class="pos-payment-actions"><button type="button" id="add-payment" class="secondary">Adicionar outra forma</button><button type="submit" class="pos-finish-button">Confirmar pagamento</button></div>
             <p id="pos-payment-total" class="hint">Pagamentos informados: R$ 0,00</p>
           </form>
         </section>
@@ -124,7 +124,7 @@
         <details class="pos-cash-tools"><summary>Operações do caixa</summary>
           <div class="form-grid"><label>Fundo inicial (R$)<input id="cash-opening-float" type="number" min="0" step="0.01" value="0.00"></label><button type="button" id="cash-open">Abrir caixa</button><button type="button" id="cash-close" class="secondary">Fechar caixa</button><label>Justificativa para fechar caixa de outro funcionário<input id="cash-close-reason" maxlength="500"></label></div>
           <h3>Suprimento e sangria</h3><form id="cash-movement-form" class="form-grid"><label>Tipo<select name="movement_type"><option value="SUPRIMENTO">Suprimento</option><option value="SANGRIA">Sangria</option></select></label><label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Motivo<input name="notes" maxlength="300"></label><button>Registrar movimento</button></form>
-        </details>
+        </details><nav class="pos-bottom-nav" aria-label="Atalhos do PDV"><button type="button" data-pos-nav="client"><span>♙</span>Cliente</button><button type="button" data-pos-nav="history"><span>◷</span>Histórico</button><button type="button" data-pos-nav="receipt"><span>▤</span>Recibo</button><button type="button" data-pos-nav="menu"><span>▦</span>Menu</button></nav>
       </section>
       <section id="tab-users" class="panel tab hidden">
         <h2>Usuários e permissões</h2>
