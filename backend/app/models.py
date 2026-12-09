@@ -226,6 +226,31 @@ class SaleItem(Base):
     discount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False, default=0)
     line_total: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
 
+class ManualSale(Base):
+    __tablename__ = "manual_sales"
+    __table_args__ = (
+        UniqueConstraint("company_id", "idempotency_key", name="uq_manual_sales_company_idempotency"),
+        ForeignKeyConstraint(["company_id", "branch_id", "pos_id"], ["point_of_sales.company_id", "point_of_sales.branch_id", "point_of_sales.id"], name="fk_manual_sales_operational_pos"),
+        CheckConstraint("(branch_id IS NULL AND pos_id IS NULL) OR (branch_id IS NOT NULL AND pos_id IS NOT NULL)", name="ck_manual_sales_operational_scope"),
+        CheckConstraint("amount > 0", name="ck_manual_sales_amount_positive"),
+        Index("ix_manual_sales_company_register_status", "company_id", "register_id", "status"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    branch_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pos_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    register_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    amount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PENDING_IDENTIFICATION")
+    operator: Mapped[str] = mapped_column(String(80), nullable=False)
+    identified_items: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    reconciliation_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    reconciled_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
 class SalePayment(Base):
     __tablename__ = "sale_payments"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

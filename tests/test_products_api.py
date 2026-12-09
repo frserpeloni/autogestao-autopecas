@@ -1474,3 +1474,60 @@ class ProductApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_manual_sale_stays_pending_without_stock_movement_then_reconciles_once(self):
+        headers = self.tokens["empresa-a"]
+        opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
+        self.assertEqual(opened.status_code, 201, opened.text)
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"DIVERSOS-TEST-01", "description":"Produto conciliado", "sale_price":"10.00"
+        })
+        product_id = product.json()["id"]
+        self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"IN", "quantity":"5.000", "unit_cost":"4.0000"
+        })
+        entry = self.client.post("/api/manual-sales", headers=headers, json={
+            "idempotency_key":"diversos-teste-idem-001", "amount":"20.00"
+        })
+        self.assertEqual(entry.status_code, 201, entry.text)
+        self.assertEqual(entry.json()["status"], "PENDING_IDENTIFICATION")
+        duplicate = self.client.post("/api/manual-sales", headers=headers, json={
+            "idempotency_key":"diversos-teste-idem-001", "amount":"20.00"
+        })
+        self.assertEqual(duplicate.status_code, 201, duplicate.text)
+        self.assertEqual(duplicate.json()["id"], entry.json()["id"])
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "5.000")
+        reconciled = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile",
+            headers=self.tokens["owner"], json={
+                "items":[{"product_id":product_id,"quantity":"2.000"}],
+                "reason":"Identificação conferida no papel."
+            })
+        self.assertEqual(reconciled.status_code, 200, reconciled.text)
+        self.assertEqual(reconciled.json()["status"], "RECONCILED")
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "3.000")
+        repeated = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile",
+            headers=self.tokens["owner"], json={
+                "items":[{"product_id":product_id,"quantity":"2.000"}],
+                "reason":"Tentativa repetida."
+            })
+        self.assertEqual(repeated.status_code, 409)
+
+    def test_manual_sale_discrepancy_requires_owner_approval(self):
+        headers = self.tokens["empresa-a"]
+        opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"DIVERSOS-DIFF-01", "description":"Produto diferença", "sale_price":"12.00"
+        })
+        product_id = product.json()["id"]
+        entry = self.client.post("/api/manual-sales", headers=headers, json={
+            "idempotency_key":"diversos-diferenca-001", "amount":"10.00"
+        })
+        payload = {"items":[{"product_id":product_id,"quantity":"1.000"}],"reason":"Diferença identificada."}
+        denied = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile", headers=self.tokens["owner"], json=payload)
+        self.assertEqual(denied.status_code, 403)
+        payload.update({"owner_username":"owner-fixture","owner_password":"owner-fixture-pass"})
+        approved = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile", headers=self.tokens["owner"], json=payload)
+        self.assertEqual(approved.status_code, 200, approved.text)

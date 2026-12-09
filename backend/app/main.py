@@ -12,8 +12,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
 from backend.app.authorization import effective_permissions, require_permission
-from backend.app.models import AuthorizationAudit, Branch, CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, PurchaseReceipt, PurchaseReceiptItem, Sale, SaleItem, SalePayment, Supplier, User, UserBranchAccess, VehicleApplication
-from backend.app.schemas import CashMovementCreate, CashRegisterClose, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductCsvImportRequest, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseReceiveCreate, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.models import AuthorizationAudit, Branch, CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, PurchaseReceipt, PurchaseReceiptItem, Sale, SaleItem, SalePayment, ManualSale, Supplier, User, UserBranchAccess, VehicleApplication
+from backend.app.schemas import CashMovementCreate, CashRegisterClose, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductCsvImportRequest, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseReceiveCreate, PurchaseUpdate, SaleCreate, ManualSaleCreate, ManualSaleReconcile, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import bearer, get_authenticated_user, get_current_user, issue_token, revoke_session, verify_password
 from backend.app.finance import router as finance_router
 from backend.app.organization import router as organization_router
@@ -1221,6 +1221,148 @@ def create_sale(payload: SaleCreate, user: User = Depends(get_current_user), db:
         raise HTTPException(status_code=409, detail="Conflito ao registrar venda. Tente consultar o histórico.")
     db.refresh(sale)
     return _sale_payload(sale, db)
+
+
+@app.post("/api/manual-sales", status_code=201)
+def create_manual_sale(payload: ManualSaleCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "manual_sale.enter", target_type="manual_sale")
+    branch_id, pos_id = _operational_scope(user)
+    existing = db.scalar(select(ManualSale).where(
+        ManualSale.company_id == user.company_id,
+        ManualSale.idempotency_key == payload.idempotency_key,
+    ))
+    if existing is not None:
+        if existing.branch_id != branch_id or existing.pos_id != pos_id:
+            raise HTTPException(status_code=409, detail="Chave DIVERSOS vinculada a outro PDV.")
+        return _manual_sale_payload(existing)
+    register = db.scalar(select(CashRegister).where(
+        *_cash_register_scope(user), CashRegister.status == "OPEN"
+    ).order_by(CashRegister.id.desc()))
+    if register is None:
+        raise HTTPException(status_code=409, detail="Abra o caixa antes de lançar DIVERSOS.")
+    record = ManualSale(
+        company_id=user.company_id, branch_id=branch_id, pos_id=pos_id,
+        register_id=register.id, idempotency_key=payload.idempotency_key,
+        amount=payload.amount, operator=user.username,
+        status="PENDING_IDENTIFICATION",
+    )
+    db.add(record)
+    try:
+        db.flush()
+        db.add(AuthorizationAudit(
+            company_id=user.company_id, actor_user_id=user.id,
+            action="manual_sale.enter", target_type="manual_sale",
+            target_id=str(record.id), result="CHANGE",
+            reason="Lançamento DIVERSOS pendente de identificação.",
+            metadata_json={"amount": str(payload.amount), "register_id": register.id},
+            occurred_at=datetime.now(timezone.utc),
+        ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(select(ManualSale).where(
+            ManualSale.company_id == user.company_id,
+            ManualSale.idempotency_key == payload.idempotency_key,
+        ))
+        if existing is None:
+            raise HTTPException(status_code=409, detail="Conflito ao registrar DIVERSOS.")
+        return _manual_sale_payload(existing)
+    db.refresh(record)
+    return _manual_sale_payload(record)
+
+
+def _manual_sale_payload(record: ManualSale):
+    return {
+        "id": record.id, "amount": str(record.amount), "status": record.status,
+        "operator": record.operator, "register_id": record.register_id,
+        "idempotency_key": record.idempotency_key, "identified_items": record.identified_items,
+        "reconciliation_reason": record.reconciliation_reason,
+        "reconciled_by": record.reconciled_by, "reconciled_at": record.reconciled_at,
+        "created_at": record.created_at,
+    }
+
+
+@app.get("/api/manual-sales")
+def list_manual_sales(status: str = "PENDING_IDENTIFICATION",
+                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "manual_sale.form.create", target_type="manual_sales")
+    if status not in {"PENDING_IDENTIFICATION", "RECONCILED"}:
+        raise HTTPException(status_code=422, detail="Situação de DIVERSOS inválida.")
+    rows = db.scalars(select(ManualSale).where(
+        ManualSale.company_id == user.company_id,
+        ManualSale.status == status,
+    ).order_by(ManualSale.created_at, ManualSale.id).limit(500))
+    return [_manual_sale_payload(row) for row in rows]
+
+
+@app.post("/api/manual-sales/{manual_sale_id}/reconcile")
+def reconcile_manual_sale(manual_sale_id: int, payload: ManualSaleReconcile,
+                          user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "manual_sale.reconcile", target_type="manual_sale", target_id=str(manual_sale_id))
+    record = db.scalar(select(ManualSale).where(
+        ManualSale.id == manual_sale_id, ManualSale.company_id == user.company_id
+    ))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Lançamento DIVERSOS não encontrado.")
+    if record.status != "PENDING_IDENTIFICATION":
+        raise HTTPException(status_code=409, detail="Este lançamento já foi conciliado.")
+    products = {}
+    total = Decimal("0.00")
+    normalized = []
+    for item in payload.items:
+        product = db.scalar(select(Product).where(
+            Product.id == item.product_id, Product.company_id == user.company_id, Product.active.is_(True)
+        ))
+        if product is None:
+            raise HTTPException(status_code=404, detail=f"Produto {item.product_id} não encontrado.")
+        price = Decimal(product.sale_price).quantize(Decimal("0.01"))
+        line_total = (item.quantity * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        total += line_total
+        normalized.append({"product_id": product.id, "sku": product.sku,
+                           "description": product.description, "quantity": str(item.quantity),
+                           "unit_price": str(price), "line_total": str(line_total)})
+        products[product.id] = product
+    discrepancy = total != Decimal(record.amount)
+    authorizer = user
+    if discrepancy:
+        if not payload.owner_username or not payload.owner_password:
+            raise HTTPException(status_code=403, detail="Diferença de valor. Autorização do proprietário é obrigatória.")
+        authorizer = db.scalar(select(User).where(
+            User.company_id == user.company_id, User.username == payload.owner_username,
+            User.active.is_(True), User.role == "owner",
+        ))
+        if authorizer is None or not verify_password(payload.owner_password, authorizer.password_hash):
+            raise HTTPException(status_code=403, detail="Autorização do proprietário inválida.")
+        require_permission(authorizer, db, "manual_sale.reconcile",
+                           target_type="manual_sale", target_id=str(record.id))
+    record.status = "RECONCILED"
+    record.identified_items = normalized
+    record.reconciliation_reason = payload.reason.strip()
+    record.reconciled_by = user.username
+    record.reconciled_at = datetime.now(timezone.utc)
+    for item in payload.items:
+        product = products[item.product_id]
+        db.add(InventoryMovement(
+            company_id=user.company_id, branch_id=record.branch_id, pos_id=record.pos_id,
+            product_id=product.id, direction="OUT", quantity=item.quantity,
+            reference=f"DIVERSOS:{record.id}",
+            notes="Baixa após identificação e conciliação de DIVERSOS.",
+            created_by=user.username,
+        ))
+    db.add(AuthorizationAudit(
+        company_id=user.company_id, actor_user_id=authorizer.id,
+        action="manual_sale.reconcile", target_type="manual_sale",
+        target_id=str(record.id), result="CHANGE",
+        reason=payload.reason.strip(),
+        metadata_json={"amount_entered": str(record.amount), "identified_total": str(total),
+                       "discrepancy": discrepancy, "operator": record.operator,
+                       "reconciled_by": user.username},
+        occurred_at=datetime.now(timezone.utc),
+    ))
+    db.commit()
+    db.refresh(record)
+    return _manual_sale_payload(record)
+
 
 
 @app.get("/api/sales")

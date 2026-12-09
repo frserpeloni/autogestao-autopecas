@@ -188,3 +188,20 @@ class SaleCreate(BaseModel):
 
 class DiscountLimitUpdate(BaseModel):
     discount_limit_pct: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
+
+
+class ManualSaleCreate(BaseModel):
+    idempotency_key: str = Field(min_length=8, max_length=80)
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+
+
+class ManualSaleItemIdentify(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+
+
+class ManualSaleReconcile(BaseModel):
+    items: list[ManualSaleItemIdentify] = Field(min_length=1, max_length=100)
+    reason: str = Field(min_length=3, max_length=500)
+    owner_username: str | None = Field(default=None, max_length=80)
+    owner_password: str | None = Field(default=None, max_length=256)
