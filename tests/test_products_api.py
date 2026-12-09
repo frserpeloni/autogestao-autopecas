@@ -1430,9 +1430,9 @@ class ProductApiTests(unittest.TestCase):
 
     def test_csv_preview_import_and_initial_stock(self):
         csv_content = (
-            "sku;descricao;codigo_barras;preco_venda;saldo_inicial;custo_unitario;marca;unidade\\n"
-            "OLEO-CSV-001;Óleo 15W40 1L;789000000001;29,90;10;18,50;Havoline;UN\\n"
-            "FILTRO-CSV-001;Filtro de óleo;789000000002;15,00;4;8,25;Tecfil;UN\\n"
+            "sku;descricao;codigo_barras;preco_venda;saldo_inicial;custo_unitario;marca;unidade\n"
+            "OLEO-CSV-001;Óleo 15W40 1L;789000000001;29,90;10;18,50;Havoline;UN\n"
+            "FILTRO-CSV-001;Filtro de óleo;789000000002;15,00;4;8,25;Tecfil;UN\n"
         )
         headers = self.tokens["owner"]
         preview = self.client.post("/api/products/import-preview", headers=headers, json={"csv_content": csv_content})
@@ -1452,9 +1452,9 @@ class ProductApiTests(unittest.TestCase):
     def test_csv_duplicate_sku_rejects_entire_batch(self):
         headers = self.tokens["owner"]
         csv_content = (
-            "sku;description;sale_price\\n"
-            "DUP-CSV-001;Produto A;10,00\\n"
-            "DUP-CSV-001;Produto B;20,00\\n"
+            "sku;description;sale_price\n"
+            "DUP-CSV-001;Produto A;10,00\n"
+            "DUP-CSV-001;Produto B;20,00\n"
         )
         preview = self.client.post("/api/products/import-preview", headers=headers, json={"csv_content": csv_content})
         self.assertEqual(preview.status_code, 200, preview.text)
@@ -1465,7 +1465,7 @@ class ProductApiTests(unittest.TestCase):
         self.assertFalse(any(item["sku"] == "DUP-CSV-001" for item in products))
 
     def test_csv_import_requires_explicit_permission(self):
-        csv_content = "sku,description,sale_price\\nDENIED-CSV-001,Produto,10.00\\n"
+        csv_content = "sku,description,sale_price\nDENIED-CSV-001,Produto,10.00\n"
         response = self.client.post(
             "/api/products/import-preview", headers=self.tokens["empresa-a"], json={"csv_content": csv_content}
         )
