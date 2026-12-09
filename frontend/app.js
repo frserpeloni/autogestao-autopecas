@@ -137,9 +137,8 @@ async function loadSales(filters={}){
   if(hasPermission("report.branch.read"))await loadSalesReport(filters);
  }catch(err){$("#sales-result").textContent=err.message;notice(err.message,true)}
 }
-function printSaleReceipt(saleId){
- const sale=state.sales.find(item=>item.id===saleId);
- if(!sale){notice("Venda não localizada no histórico.",true);return;}
+function printSaleReceipt(sale){
+ if(!sale){notice("Venda não localizada para impressão.",true);return;}
  const popup=window.open("","_blank","width=420,height=720");
  if(!popup){notice("O navegador bloqueou a janela de impressão. Autorize pop-ups para este sistema.",true);return;}
  const rows=sale.items.map(item=>'<tr><td>'+esc(item.sku)+" · "+esc(item.description)+'</td><td>'+esc(item.quantity)+'</td><td>'+money(item.line_total)+'</td></tr>').join("");
@@ -149,7 +148,7 @@ function printSaleReceipt(saleId){
 }
 $("#sales-filter-form").addEventListener("submit",e=>{e.preventDefault();loadSales(formData(e.target));});
 $("#sales-clear-filter").addEventListener("click",()=>{$("#sales-filter-form").reset();loadSales();});
-$("#sales-list").addEventListener("click",e=>{const button=e.target.closest("[data-print-sale]");if(button)printSaleReceipt(Number(button.dataset.printSale));});
+$("#sales-list").addEventListener("click",e=>{const button=e.target.closest("[data-print-sale]");if(button)printSaleReceipt(state.sales.find(item=>item.id===Number(button.dataset.printSale)));});
 async function loadDiscountLimits(){
  try{
   const users=await api("/api/users/discount-limits");
@@ -247,7 +246,7 @@ $("#pos-cart").addEventListener("click",e=>{
 });
 $("#pos-start-payment").addEventListener("click",()=>{if(!state.registerId){notice("Abra o caixa antes de finalizar a venda.",true);return;}if(!state.posCart.length){notice("Adicione produtos ao carrinho.",true);return;}$("#pos-payment-stage").classList.add("payment-active");$("#pos-start-payment").classList.add("hidden");});
 $("#pos-payment-back").addEventListener("click",()=>{$("#pos-payment-stage").classList.remove("payment-active");$("#pos-start-payment").classList.remove("hidden");});
-document.querySelector(".pos-bottom-nav").addEventListener("click",event=>{const button=event.target.closest("[data-pos-nav]");if(!button)return;const action=button.dataset.posNav;if(action==="history"){document.querySelector('[data-tab="sales"]').click();return;}if(action==="menu"){document.body.classList.toggle("mobile-menu-open");return;}if(action==="client"){notice("Cadastro e seleção de clientes ainda não estão disponíveis no PDV.");return;}if(action==="receipt"){if(!state.lastSale){notice("Nenhuma venda registrada nesta sessão.",true);return;}window.print();}});
+document.querySelector(".pos-bottom-nav").addEventListener("click",event=>{const button=event.target.closest("[data-pos-nav]");if(!button)return;const action=button.dataset.posNav;if(action==="history"){document.querySelector('[data-tab="sales"]').click();return;}if(action==="menu"){document.body.classList.toggle("mobile-menu-open");return;}if(action==="client"){notice("Cadastro e seleção de clientes ainda não estão disponíveis no PDV.");return;}if(action==="receipt"){printSaleReceipt(state.lastSale);}});
 $("#pos-payment-form").addEventListener("submit",async e=>{
  e.preventDefault();
  if(!state.registerId){notice("Abra o caixa antes de finalizar a venda.",true);return;}
