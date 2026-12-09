@@ -1518,7 +1518,11 @@ class ProductApiTests(unittest.TestCase):
 
     def test_manual_sale_discrepancy_requires_owner_approval(self):
         headers = self.tokens["empresa-a"]
-        opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
+        opened = self.client.get("/api/cash-registers/current", headers=headers)
+        self.assertEqual(opened.status_code, 200, opened.text)
+        if opened.json().get("status") == "CLOSED":
+            opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
+            self.assertEqual(opened.status_code, 201, opened.text)
         product = self.client.post("/api/products", headers=headers, json={
             "sku":"DIVERSOS-DIFF-01", "description":"Produto diferença", "sale_price":"12.00"
         })
