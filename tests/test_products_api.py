@@ -1474,7 +1474,7 @@ class ProductApiTests(unittest.TestCase):
 
 
     def test_manual_sale_stays_pending_without_stock_movement_then_reconciles_once(self):
-        headers = self.tokens["empresa-a"]
+        headers = self.tokens["owner"]
         opened = self.client.get("/api/cash-registers/current", headers=headers)
         self.assertEqual(opened.status_code, 200, opened.text)
         if opened.json().get("status") == "CLOSED":
@@ -1500,7 +1500,7 @@ class ProductApiTests(unittest.TestCase):
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "5.000")
         reconciled = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile",
-            headers=self.tokens["owner"], json={
+            headers=headers, json={
                 "items":[{"product_id":product_id,"quantity":"2.000"}],
                 "reason":"Identificação conferida no papel."
             })
@@ -1509,7 +1509,7 @@ class ProductApiTests(unittest.TestCase):
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "3.000")
         repeated = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile",
-            headers=self.tokens["owner"], json={
+            headers=headers, json={
                 "items":[{"product_id":product_id,"quantity":"2.000"}],
                 "reason":"Tentativa repetida."
             })
@@ -1517,7 +1517,7 @@ class ProductApiTests(unittest.TestCase):
         self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
 
     def test_manual_sale_discrepancy_requires_owner_approval(self):
-        headers = self.tokens["empresa-a"]
+        headers = self.tokens["owner"]
         opened = self.client.get("/api/cash-registers/current", headers=headers)
         self.assertEqual(opened.status_code, 200, opened.text)
         if opened.json().get("status") == "CLOSED":
@@ -1531,10 +1531,10 @@ class ProductApiTests(unittest.TestCase):
             "idempotency_key":"diversos-diferenca-001", "amount":"10.00"
         })
         payload = {"items":[{"product_id":product_id,"quantity":"1.000"}],"reason":"Diferença identificada."}
-        denied = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile", headers=self.tokens["owner"], json=payload)
+        denied = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile", headers=headers, json=payload)
         self.assertEqual(denied.status_code, 403)
         payload.update({"owner_username":"owner-fixture","owner_password":"owner-fixture-pass"})
-        approved = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile", headers=self.tokens["owner"], json=payload)
+        approved = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile", headers=headers, json=payload)
         self.assertEqual(approved.status_code, 200, approved.text)
         self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
 
