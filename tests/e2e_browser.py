@@ -294,7 +294,7 @@ def main():
                 second_payment.locator("[name='method']").select_option("CARTAO")
                 second_payment.locator("[name='amount']").fill("10.00")
                 second_payment.locator("[name='machine']").fill("Maquininha E2E")
-                page.get_by_role("button", name="Finalizar venda").click()
+                page.get_by_role("button", name="Confirmar pagamento").click()
                 page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
                 page.get_by_role("button", name="Estoque").click()
