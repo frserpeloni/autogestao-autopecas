@@ -185,7 +185,7 @@ function money(value){return new Intl.NumberFormat("pt-BR",{style:"currency",cur
 function posTotals(){let subtotal=0,discount=0;for(const item of state.posCart){subtotal+=item.quantity*item.unit_price;discount+=item.discount;}return {subtotal,discount,total:subtotal-discount};}
 function renderPosCart(){
  const body=$("#pos-cart");
- body.innerHTML=state.posCart.map((item,index)=>'<tr><td>'+esc(item.sku+" · "+item.description)+'</td><td>'+esc(item.quantity.toFixed(3))+'</td><td>'+money(item.unit_price)+'</td><td>'+money(item.discount)+'</td><td>'+money(item.quantity*item.unit_price-item.discount)+'</td><td><button type="button" class="secondary" data-pos-remove="'+index+'">Remover</button></td></tr>').join("");
+ body.innerHTML=state.posCart.map((item,index)=>'<tr><td>'+esc(item.sku+" · "+item.description)+'</td><td><input class="pos-cart-quantity" aria-label="Quantidade de '+esc(item.description)+'" data-pos-quantity="'+index+'" type="number" min="0.001" step="0.001" value="'+item.quantity.toFixed(3)+'"></td><td>'+money(item.unit_price)+'</td><td>'+money(item.discount)+'</td><td>'+money(item.quantity*item.unit_price-item.discount)+'</td><td><button type="button" class="secondary" data-pos-remove="'+index+'">Remover</button></td></tr>').join("");
  const t=posTotals();
  const count=state.posCart.reduce((sum,item)=>sum+Number(item.quantity),0);
  $("#pos-total").textContent="Total da venda: "+money(t.total);
@@ -240,6 +240,7 @@ $("#pos-add-form").addEventListener("submit",e=>{
  $("#pos-product-search").value="";e.target.elements.quantity.value="1.000";e.target.elements.discount.value="0.00";
  renderPosCart();notice("Produto adicionado ao carrinho.");
 });
+$("#pos-cart").addEventListener("change",e=>{const field=e.target.closest("[data-pos-quantity]");if(!field)return;const index=Number(field.dataset.posQuantity),quantity=Number(field.value);if(!Number.isFinite(quantity)||quantity<=0){notice("Informe uma quantidade maior que zero.",true);renderPosCart();return;}state.posCart[index].quantity=quantity;renderPosCart();});
 $("#pos-cart").addEventListener("click",e=>{
  const btn=e.target.closest("[data-pos-remove]");if(!btn)return;
  state.posCart.splice(Number(btn.dataset.posRemove),1);renderPosCart();
