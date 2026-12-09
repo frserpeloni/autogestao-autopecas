@@ -244,6 +244,7 @@ $("#pos-cart").addEventListener("click",e=>{
  const btn=e.target.closest("[data-pos-remove]");if(!btn)return;
  state.posCart.splice(Number(btn.dataset.posRemove),1);renderPosCart();
 });
+$("#pos-clear-cart").addEventListener("click",()=>{if(!state.posCart.length)return;if(!window.confirm("Limpar todos os produtos desta venda?"))return;state.posCart=[];renderPosCart();notice("Venda limpa.");});
 $("#pos-start-payment").addEventListener("click",()=>{if(!state.registerId){notice("Abra o caixa antes de finalizar a venda.",true);return;}if(!state.posCart.length){notice("Adicione produtos ao carrinho.",true);return;}$("#pos-payment-stage").classList.add("payment-active");$("#pos-start-payment").classList.add("hidden");});
 $("#pos-payment-back").addEventListener("click",()=>{$("#pos-payment-stage").classList.remove("payment-active");$("#pos-start-payment").classList.remove("hidden");});
 document.querySelector(".pos-bottom-nav").addEventListener("click",event=>{const button=event.target.closest("[data-pos-nav]");if(!button)return;const action=button.dataset.posNav;if(action==="history"){document.querySelector('[data-tab="sales"]').click();return;}if(action==="menu"){document.body.classList.toggle("mobile-menu-open");return;}if(action==="client"){notice("Cadastro e seleção de clientes ainda não estão disponíveis no PDV.");return;}if(action==="receipt"){printSaleReceipt(state.lastSale);}});

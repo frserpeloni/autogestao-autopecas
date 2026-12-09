@@ -6,7 +6,7 @@
 </head>
 <body>
   <main class="shell">
-    <header><div><small>SISTEMA DE GESTÃO AUTOMOTIVA</small><h1>SERMAX <span>AUTOGESTÃO</span></h1></div><button id="logout" class="secondary hidden">Sair</button></header>
+    <header><div><small>AUTOGESTÃO</small><h1>SERMA<span>X</span></h1></div><strong id="pos-mobile-cash" class="pos-register-badge">CAIXA</strong><button id="logout" class="secondary hidden">Sair</button></header>
     <section id="login-panel" class="panel login">
       <h2>Acesso ao sistema</h2>
       <form id="login-form"><label>Empresa / Código<input name="company_id" required value="tiger"></label><label>Usuário<input name="username" required value="admin"></label><label>Senha<input name="password" type="password" required></label><button>Entrar</button></form>
@@ -92,18 +92,18 @@
         </div>
       </section>
       <section id="tab-pos" class="panel tab hidden">
-        <div class="pos-mobile-brand"><div class="pos-brand-name">SERMA<span>X</span><small>AUTOGESTÃO</small></div><div class="pos-brand-status"><span class="pos-register-icon">▣</span><strong id="pos-mobile-cash">CAIXA</strong></div></div><div class="pos-heading"><div><p class="pos-eyebrow">PDV</p><h2>Frente de Caixa</h2></div></div>
+        <div class="pos-heading"><div><p class="pos-eyebrow">PDV</p><h2>Frente de Caixa</h2></div></div>
         <p id="cash-status" class="result pos-cash-status">Verificando situação do caixa.</p>
         <button type="button" id="cash-open-primary" class="pos-open-primary hidden">Abrir caixa para iniciar as vendas</button>
         <form id="pos-add-form" class="pos-product-form">
           <label class="pos-search-label"><span class="pos-scan-icon">▥</span><input id="pos-product-search" list="pos-product-options" autocomplete="off" placeholder="Leia o código ou pesquise o produto..." required></label>
           <datalist id="pos-product-options"></datalist>
           <label class="pos-quantity-label">Quantidade<input name="quantity" type="number" min="0.001" step="0.001" value="1.000" required></label>
-          <button class="pos-add-button">Adicionar produto</button>
+          <button class="pos-add-button" aria-label="Adicionar produto">⌕</button>
           <details class="pos-advanced"><summary>Desconto no item</summary><label>Desconto (R$)<input name="discount" type="number" min="0" step="0.01" value="0.00" required></label></details>
         </form>
         <section class="pos-cart-section" aria-labelledby="pos-cart-title">
-          <div class="pos-section-heading"><h3 id="pos-cart-title">Itens da venda</h3><span id="pos-cart-count">0 itens</span></div>
+          <div class="pos-section-heading"><h3 id="pos-cart-title">Produtos da venda</h3><span id="pos-cart-count">0 itens</span><button type="button" id="pos-clear-cart" class="pos-clear-cart">Limpar</button></div>
           <div class="table-wrap pos-cart-wrap"><table class="pos-cart-table"><thead><tr><th>Produto</th><th>Qtd.</th><th>Preço</th><th>Desconto</th><th>Total</th><th></th></tr></thead><tbody id="pos-cart"></tbody></table></div>
           <p id="pos-empty-cart" class="pos-empty-cart">Nenhum produto adicionado.</p>
           <p id="pos-total" class="result pos-total">Total da venda: R$ 0,00</p>
