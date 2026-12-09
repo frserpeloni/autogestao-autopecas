@@ -34,3 +34,44 @@
  .pos-cart-table td:nth-child(5)::before{content:"Total: ";color:#91a9c9}
 }
 .pos-open-primary{width:100%;min-height:58px;margin:0 0 18px;font-size:18px;background:#20a879;color:#04150f}
+
+/* SERMAX PDV mobile reference implementation */
+@media(max-width:720px){
+ body{background:#fff;color:#151515}
+ .shell{padding:0 0 84px;max-width:none}
+ header{background:#202020;color:#fff;border:0;margin:0;padding:18px 20px;border-bottom:5px solid #169b24}
+ header small{color:#c5c5c5} header h1{color:#fff} header h1 span{color:#19c52b}
+ #app-panel>nav{display:none}
+ #tab-pos.panel{background:#fff;color:#151515;border:0;border-radius:0;box-shadow:none;margin:0;padding:18px 16px}
+ .pos-mobile-brand{display:flex;align-items:center;justify-content:space-between;background:#202020;color:white;padding:18px 16px;margin:-18px -16px 20px;border-bottom:5px solid #19b52b}
+ .pos-brand-name{font-size:25px;font-weight:900;font-style:italic;line-height:1}.pos-brand-name span{color:#19c52b}.pos-brand-name small{display:block;font-size:10px;letter-spacing:3px;color:#fff;font-style:normal;text-align:center}
+ .pos-brand-status{display:flex;align-items:center;gap:8px;background:#159b24;color:white;border-radius:30px;padding:10px 14px;font-size:13px}
+ .pos-heading h2{font-size:26px;color:#151515}.pos-eyebrow{color:#178e20}
+ .pos-register-badge{background:#159b24;color:white}
+ .pos-cash-status{background:#f2f5f2;color:#187b20;border:1px solid #dce8dc}
+ .pos-product-form{display:grid;grid-template-columns:1fr 94px;gap:10px}
+ .pos-search-label{grid-column:1/-1;display:flex;align-items:center;gap:10px;border:1px solid #d6d6d6;border-radius:22px;padding:7px 14px;box-shadow:0 3px 12px #00000012}
+ .pos-search-label input{border:0!important;background:white!important;color:#111!important;box-shadow:none!important;font-size:17px!important;padding:10px 4px!important}
+ .pos-scan-icon{font-size:30px;color:#149323}
+ .pos-quantity-label input{background:#fff;color:#111;border:1px solid #ccc}
+ .pos-add-button{background:#159b24;color:#fff}
+ .pos-cart-section{border:1px solid #ddd;border-radius:20px;padding:16px 12px;margin-top:24px}
+ .pos-section-heading h3{color:#111;font-size:21px}
+ .pos-cart-table{color:#111;min-width:510px}.pos-cart-table th{background:#eee;color:#333}
+ .pos-cart-table td{color:#171717}
+ .pos-cart-table button{background:#e8f4e8;color:#137b1e;padding:8px}
+ .pos-total{background:#159b24;color:white;font-size:27px;text-align:center;border-radius:16px}
+ .pos-start-payment{display:block;width:100%;margin:24px 0 12px;min-height:78px;font-size:25px;background:#159b24;color:white;border-radius:18px}
+ .pos-payment-section{display:none;background:#f7f7f7;border:1px solid #ddd;border-radius:18px;padding:16px;margin-top:18px}
+ .pos-payment-section.payment-active{display:block}
+ .pos-payment-title{display:flex;justify-content:space-between;align-items:center;gap:8px}
+ .pos-payment-title h3{color:#111;margin:0 0 12px}
+ .pos-payment-row label{color:#333}.pos-payment-row input,.pos-payment-row select{background:white;color:#111;border:1px solid #bbb}
+ .pos-payment-actions button{min-height:54px}
+ .pos-cash-tools{margin-top:22px;color:#222}
+ .pos-bottom-nav{position:fixed;z-index:20;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border:1px solid #ddd;border-radius:18px 18px 0 0;padding:8px 4px max(8px,env(safe-area-inset-bottom));box-shadow:0 -4px 18px #00000012}
+ .pos-bottom-nav button{display:flex;flex-direction:column;align-items:center;gap:3px;background:white;color:#222;padding:5px 2px;font-size:13px;font-weight:500}
+ .pos-bottom-nav button span{font-size:25px;line-height:1.2}
+ .pos-mobile-brand+.pos-heading{margin-bottom:16px}
+}
+@media(min-width:721px){.pos-mobile-brand,.pos-bottom-nav,.pos-start-payment{display:none!important}.pos-payment-section{display:block!important}}
