@@ -40,6 +40,12 @@ class ProductApiTests(unittest.TestCase):
             if response.status_code != 200:
                 raise AssertionError(response.text)
             cls.tokens[company] = {"Authorization":"Bearer " + response.json()["access_token"]}
+        owner_login = cls.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "owner-fixture", "password": "owner-fixture-pass"
+        })
+        if owner_login.status_code != 200:
+            raise AssertionError(owner_login.text)
+        cls.tokens["owner"] = {"Authorization": "Bearer " + owner_login.json()["access_token"]}
 
     @classmethod
     def tearDownClass(cls):
@@ -1419,6 +1425,51 @@ class ProductApiTests(unittest.TestCase):
         denied_headers = {"Authorization": "Bearer " + denied_login.json()["access_token"]}
         denied = self.client.get("/api/selection/suppliers", headers=denied_headers)
         self.assertEqual(denied.status_code, 403)
+
+
+
+    def test_csv_preview_import_and_initial_stock(self):
+        csv_content = (
+            "sku;descricao;codigo_barras;preco_venda;saldo_inicial;custo_unitario;marca;unidade\\n"
+            "OLEO-CSV-001;Óleo 15W40 1L;789000000001;29,90;10;18,50;Havoline;UN\\n"
+            "FILTRO-CSV-001;Filtro de óleo;789000000002;15,00;4;8,25;Tecfil;UN\\n"
+        )
+        headers = self.tokens["owner"]
+        preview = self.client.post("/api/products/import-preview", headers=headers, json={"csv_content": csv_content})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()["valid_rows"], 2)
+        self.assertEqual(preview.json()["error_count"], 0)
+        imported = self.client.post("/api/products/import", headers=headers, json={"csv_content": csv_content})
+        self.assertEqual(imported.status_code, 201, imported.text)
+        self.assertEqual(imported.json()["created_count"], 2)
+        self.assertEqual(imported.json()["initial_stock_movements"], 2)
+        products = self.client.get("/api/products", headers=headers).json()
+        oil = next(item for item in products if item["sku"] == "OLEO-CSV-001")
+        stock = self.client.get(f"/api/products/{oil['id']}/stock", headers=headers)
+        self.assertEqual(stock.status_code, 200, stock.text)
+        self.assertEqual(stock.json()["quantity"], "10.000")
+
+    def test_csv_duplicate_sku_rejects_entire_batch(self):
+        headers = self.tokens["owner"]
+        csv_content = (
+            "sku;description;sale_price\\n"
+            "DUP-CSV-001;Produto A;10,00\\n"
+            "DUP-CSV-001;Produto B;20,00\\n"
+        )
+        preview = self.client.post("/api/products/import-preview", headers=headers, json={"csv_content": csv_content})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()["error_count"], 1)
+        rejected = self.client.post("/api/products/import", headers=headers, json={"csv_content": csv_content})
+        self.assertEqual(rejected.status_code, 422)
+        products = self.client.get("/api/products", headers=headers).json()
+        self.assertFalse(any(item["sku"] == "DUP-CSV-001" for item in products))
+
+    def test_csv_import_requires_explicit_permission(self):
+        csv_content = "sku,description,sale_price\\nDENIED-CSV-001,Produto,10.00\\n"
+        response = self.client.post(
+            "/api/products/import-preview", headers=self.tokens["empresa-a"], json={"csv_content": csv_content}
+        )
+        self.assertEqual(response.status_code, 403)
 
 
 if __name__ == "__main__":
