@@ -294,9 +294,30 @@ def main():
                 second_payment.locator("[name='method']").select_option("CARTAO")
                 second_payment.locator("[name='amount']").fill("10.00")
                 second_payment.locator("[name='machine']").fill("Maquininha E2E")
+                # Simula perda da resposta depois de o servidor confirmar a venda.
+                # A segunda tentativa precisa reutilizar a chave de idempotência e
+                # retornar a venda existente sem baixar o estoque novamente.
+                sale_attempts = {"count": 0}
+                def lose_first_sale_response(route):
+                    sale_attempts["count"] += 1
+                    if sale_attempts["count"] == 1:
+                        route.fetch()
+                        route.abort()
+                    else:
+                        route.continue_()
+
+                page.route("**/api/sales", lose_first_sale_response)
+                page.get_by_role("button", name="Confirmar pagamento").click()
+                page.wait_for_function(
+                    "() => document.querySelector('#notice')?.classList.contains('error')"
+                )
                 page.get_by_role("button", name="Confirmar pagamento").click()
                 page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
+                page.unroute("**/api/sales", lose_first_sale_response)
+                assert sale_attempts["count"] == 2, (
+                    "A venda deveria ter sido enviada novamente após a resposta perdida."
+                )
 
                 page.get_by_role("button", name="Estoque").click()
                 page.get_by_text("Saldo: 11.000 UN").wait_for()
