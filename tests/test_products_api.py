@@ -418,8 +418,6 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(duplicate.json()["id"], sale.json()["id"])
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "3.000")
-        self.assertEqual(len(reconciled.json()["identified_items"]), 1)
-        self.assertEqual(reconciled.json()["identified_items"][0]["quantity"], "2.000")
         closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
         self.assertEqual(closed.status_code, 200, closed.text)
 
@@ -1511,6 +1509,8 @@ class ProductApiTests(unittest.TestCase):
             })
         self.assertEqual(reconciled.status_code, 200, reconciled.text)
         self.assertEqual(reconciled.json()["status"], "RECONCILED")
+        self.assertEqual(len(reconciled.json()["identified_items"]), 1)
+        self.assertEqual(reconciled.json()["identified_items"][0]["quantity"], "2.000")
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "3.000")
         repeated = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile",
