@@ -508,6 +508,7 @@ def main():
                     };
                 }""")
                 page.get_by_role("button", name="Sair").click()
+                page.locator("#login-panel").wait_for(state="visible", timeout=10000)
                 try:
                     page.locator("#login-panel").wait_for(state="visible", timeout=2000)
                 except Exception as error:
