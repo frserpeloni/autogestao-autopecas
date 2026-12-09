@@ -57,7 +57,7 @@
  .pos-add-button{background:#159b24;color:#fff}
  .pos-cart-section{border:1px solid #ddd;border-radius:20px;padding:16px 12px;margin-top:24px}
  .pos-section-heading h3{color:#111;font-size:21px}
- .pos-cart-table{color:#111;min-width:510px}.pos-cart-table th{background:#eee;color:#333}
+ .pos-cart-table{color:#111;min-width:0;width:100%}.pos-cart-table th{background:#eee;color:#333}
  .pos-cart-table td{color:#171717}
  .pos-cart-table button{background:#e8f4e8;color:#137b1e;padding:8px}
  .pos-total{background:#159b24;color:white;font-size:27px;text-align:center;border-radius:16px}
