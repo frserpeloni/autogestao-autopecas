@@ -418,6 +418,8 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(duplicate.json()["id"], sale.json()["id"])
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "3.000")
+        self.assertEqual(len(reconciled.json()["identified_items"]), 1)
+        self.assertEqual(reconciled.json()["identified_items"][0]["quantity"], "2.000")
         closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
         self.assertEqual(closed.status_code, 200, closed.text)
 
@@ -1501,7 +1503,10 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(stock.json()["quantity"], "5.000")
         reconciled = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile",
             headers=headers, json={
-                "items":[{"product_id":product_id,"quantity":"2.000"}],
+                "items":[
+                    {"product_id":product_id,"quantity":"1.000"},
+                    {"product_id":product_id,"quantity":"1.000"}
+                ],
                 "reason":"Identificação conferida no papel."
             })
         self.assertEqual(reconciled.status_code, 200, reconciled.text)

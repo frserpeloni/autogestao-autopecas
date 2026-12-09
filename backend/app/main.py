@@ -1307,21 +1307,45 @@ def reconcile_manual_sale(manual_sale_id: int, payload: ManualSaleReconcile,
     if record.status != "PENDING_IDENTIFICATION":
         raise HTTPException(status_code=409, detail="Este lançamento já foi conciliado.")
     products = {}
+    quantities = {}
+    for item in payload.items:
+        product = products.get(item.product_id)
+        if product is None:
+            product = db.scalar(select(Product).where(
+                Product.id == item.product_id,
+                Product.company_id == user.company_id,
+                Product.active.is_(True),
+            ).with_for_update())
+            if product is None:
+                raise HTTPException(status_code=404, detail=f"Produto {item.product_id} não encontrado.")
+            products[product.id] = product
+            quantities[product.id] = Decimal("0.000")
+        quantities[product.id] += item.quantity
+
     total = Decimal("0.00")
     normalized = []
-    for item in payload.items:
-        product = db.scalar(select(Product).where(
-            Product.id == item.product_id, Product.company_id == user.company_id, Product.active.is_(True)
+    for product_id, quantity in quantities.items():
+        product = products[product_id]
+        movements = db.scalars(select(InventoryMovement).where(
+            InventoryMovement.company_id == user.company_id,
+            InventoryMovement.product_id == product_id,
         ))
-        if product is None:
-            raise HTTPException(status_code=404, detail=f"Produto {item.product_id} não encontrado.")
+        available = sum(
+            (movement.quantity if movement.direction == "IN" else -movement.quantity
+             for movement in movements),
+            Decimal("0.000"),
+        )
+        if quantity > available:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Estoque insuficiente para {product.sku}. Disponível: {available}, solicitado: {quantity}.",
+            )
         price = Decimal(product.sale_price).quantize(Decimal("0.01"))
-        line_total = (item.quantity * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        line_total = (quantity * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         total += line_total
         normalized.append({"product_id": product.id, "sku": product.sku,
-                           "description": product.description, "quantity": str(item.quantity),
+                           "description": product.description, "quantity": str(quantity),
                            "unit_price": str(price), "line_total": str(line_total)})
-        products[product.id] = product
     discrepancy = total != Decimal(record.amount)
     authorizer = user
     if discrepancy:
@@ -1340,11 +1364,11 @@ def reconcile_manual_sale(manual_sale_id: int, payload: ManualSaleReconcile,
     record.reconciliation_reason = payload.reason.strip()
     record.reconciled_by = user.username
     record.reconciled_at = datetime.now(timezone.utc)
-    for item in payload.items:
-        product = products[item.product_id]
+    for product_id, quantity in quantities.items():
+        product = products[product_id]
         db.add(InventoryMovement(
             company_id=user.company_id, branch_id=record.branch_id, pos_id=record.pos_id,
-            product_id=product.id, direction="OUT", quantity=item.quantity,
+            product_id=product.id, direction="OUT", quantity=quantity,
             reference=f"DIVERSOS:{record.id}",
             notes="Baixa após identificação e conciliação de DIVERSOS.",
             created_by=user.username,
