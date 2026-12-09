@@ -287,6 +287,29 @@ def main():
                 page.locator("#pos-product-search").fill("E2E-PROD-001")
                 page.locator("#pos-add-form button").click()
                 page.get_by_text("Produto adicionado ao carrinho.").wait_for()
+
+                # A troca de filial/PDV com itens no carrinho deve ser bloqueada.
+                context_change_requests = []
+                page.on("request", lambda request: context_change_requests.append(request)
+                        if request.url.endswith("/api/auth/context") and request.method == "POST"
+                        else None)
+                page.get_by_role("button", name="Trocar filial / PDV").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="02 · Filial 2")
+                page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                page.get_by_text("Há itens no carrinho do PDV atual.", exact=False).wait_for()
+                assert len(context_change_requests) == 0, (
+                    "A troca de contexto não deveria enviar POST com venda em andamento."
+                )
+                assert "Produto E2E" in page.locator("#pos-cart").inner_text(), (
+                    "O carrinho deve ser preservado após bloquear a troca de PDV."
+                )
+                # Retorna ao mesmo contexto para prosseguir com a venda.
+                page.locator("#context-branch").select_option(label="01 · Matriz")
+                page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                page.get_by_text("Contexto operacional selecionado.").wait_for()
                 page.locator("#pos-payment-form [name='amount']").wait_for()
                 page.locator("#pos-payment-rows .pos-payment-row [name='amount']").fill("10.00")
                 page.get_by_role("button", name="Adicionar outra forma").click()

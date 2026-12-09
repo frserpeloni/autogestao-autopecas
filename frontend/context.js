@@ -9,6 +9,15 @@
       return null;
     }
   };
+  function readSavedContext() {
+    try {
+      const value = readSavedContext();
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch {
+      return {};
+    }
+  }
+
   const contextPanel = document.createElement("section");
   contextPanel.id = "context-panel";
   contextPanel.className = "panel login hidden";
@@ -143,7 +152,7 @@
     const branchId = Number(document.querySelector("#context-branch").value);
     const posId = Number(document.querySelector("#context-pos").value);
     const previousToken = state.token;
-    const savedContext = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
+    const savedContext = readSavedContext();
     const changingContext = !!(savedContext.branch_id && savedContext.pos_id)
       && (Number(savedContext.branch_id) !== branchId || Number(savedContext.pos_id) !== posId);
     if (changingContext && state.posCart?.length) {
@@ -203,7 +212,7 @@
     if (payload.typ === "operational") {
       await applyPermissionVisibility();
       await originalRefresh();
-      const saved = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
+      const saved = readSavedContext();
       contextLabel.textContent = "Sessão operacional ativa | PDV #" + (saved.pos_id || payload.pos_id);
       contextPanel.classList.add("hidden");
       return;
@@ -235,7 +244,7 @@
     if (renewing || !state.token) return;
     const payload = decodePayload(state.token);
     if (!payload || payload.typ !== "operational" || payload.exp - Math.floor(Date.now() / 1000) > 120) return;
-    const saved = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
+    const saved = readSavedContext();
     if (!saved.branch_id || !saved.pos_id) return;
     renewing = true;
     try {
