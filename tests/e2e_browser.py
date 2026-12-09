@@ -298,18 +298,6 @@ def main():
                 page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
 
-                # O atalho de recibo deve imprimir a venda recém-registrada,
-                # mesmo antes de carregar o histórico de vendas novamente.
-                with page.expect_popup() as receipt_popup_info:
-                    page.locator(".pos-bottom-nav [data-pos-nav='receipt']").click()
-                receipt_popup = receipt_popup_info.value
-                receipt_popup.wait_for_load_state("load")
-                receipt_text = receipt_popup.locator("body").inner_text()
-                assert "COMPROVANTE NÃO FISCAL" in receipt_text
-                assert "Venda #1" in receipt_text
-                assert "E2E-PROD-001 · Produto E2E" in receipt_text
-                assert "Total: R$ 20,00" in receipt_text
-                receipt_popup.close()
                 page.get_by_role("button", name="Estoque").click()
                 page.get_by_text("Saldo: 11.000 UN").wait_for()
                 page.get_by_role("button", name="Frente de caixa").click()
@@ -612,6 +600,19 @@ def main():
                 mobile_page.get_by_role("button", name="Confirmar pagamento").click()
                 mobile_page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 mobile_page.get_by_text("Venda #2 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
+
+                # O atalho de recibo deve imprimir a venda recém-registrada no viewport Android.
+                with mobile_page.expect_popup() as receipt_popup_info:
+                    mobile_page.locator(".pos-bottom-nav [data-pos-nav='receipt']").click()
+                receipt_popup = receipt_popup_info.value
+                receipt_popup.wait_for_load_state("load")
+                receipt_text = receipt_popup.locator("body").inner_text()
+                assert "COMPROVANTE NÃO FISCAL" in receipt_text
+                assert "Venda #2" in receipt_text
+                assert "E2E-PROD-001 · Produto E2E" in receipt_text
+                assert "Total: R$ 20,00" in receipt_text
+                receipt_popup.close()
+
                 assert "Saldo: 10.000 UN" in mobile_page.locator("#stock-result").inner_text()
                 mobile_page.locator(".pos-cash-tools summary").click()
                 assert mobile_page.locator("#cash-opening-float").is_visible()
