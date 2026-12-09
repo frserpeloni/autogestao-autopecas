@@ -1,4 +1,4 @@
-const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,receivingPurchaseId:null,receivingIdempotencyKey:null,registerId:null,posCart:[],sales:[],payables:[],permissionUsers:[],permissionCatalog:[],selectedPermissionUserId:null};
+const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,receivingPurchaseId:null,receivingIdempotencyKey:null,registerId:null,posCart:[],sales:[],payables:[],permissionUsers:[],permissionCatalog:[],selectedPermissionUserId:null,lastSale:null};
 const $=s=>document.querySelector(s);
 const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.__autogestaoPermissions.includes(code);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
@@ -202,7 +202,7 @@ async function refreshCashRegister(){
  const canRead=hasPermission("cash.read.own_pos");
  const current=await api(canRead?"/api/cash-registers/current":"/api/cash-registers/closable");
  state.registerId=current.id||null;
- if(canRead)$("#cash-status").textContent=current.status==="OPEN"?"Caixa #"+current.id+" aberto por "+current.opened_by+" desde "+new Date(current.opened_at).toLocaleString("pt-BR"):"Caixa fechado.";
+ if(canRead){const opened=current.status==="OPEN";$("#cash-status").textContent=opened?"Caixa #"+current.id+" aberto por "+current.opened_by+" desde "+new Date(current.opened_at).toLocaleString("pt-BR"):"Caixa fechado.";const mobile=$("#pos-mobile-cash");if(mobile)mobile.textContent=opened?"CAIXA ABERTO":"CAIXA FECHADO";}
  const canOpen=hasPermission("cash.open");
  $("#cash-open").disabled=!canOpen||!!state.registerId;
  $("#cash-open-primary").classList.toggle("hidden",!!state.registerId||!canOpen);
@@ -244,6 +244,9 @@ $("#pos-cart").addEventListener("click",e=>{
  const btn=e.target.closest("[data-pos-remove]");if(!btn)return;
  state.posCart.splice(Number(btn.dataset.posRemove),1);renderPosCart();
 });
+$("#pos-start-payment").addEventListener("click",()=>{if(!state.registerId){notice("Abra o caixa antes de finalizar a venda.",true);return;}if(!state.posCart.length){notice("Adicione produtos ao carrinho.",true);return;}$("#pos-payment-stage").classList.add("payment-active");$("#pos-start-payment").classList.add("hidden");});
+$("#pos-payment-back").addEventListener("click",()=>{$("#pos-payment-stage").classList.remove("payment-active");$("#pos-start-payment").classList.remove("hidden");});
+document.querySelector(".pos-bottom-nav").addEventListener("click",event=>{const button=event.target.closest("[data-pos-nav]");if(!button)return;const action=button.dataset.posNav;if(action==="history"){document.querySelector('[data-tab="sales"]').click();return;}if(action==="menu"){document.querySelector('[data-tab="products"]').click();return;}if(action==="client"){notice("Cadastro e seleção de clientes ainda não estão disponíveis no PDV.");return;}if(action==="receipt"){if(!state.lastSale){notice("Nenhuma venda registrada nesta sessão.",true);return;}window.print();}});
 $("#pos-payment-form").addEventListener("submit",async e=>{
  e.preventDefault();
  if(!state.registerId){notice("Abra o caixa antes de finalizar a venda.",true);return;}
@@ -269,8 +272,8 @@ $("#pos-payment-form").addEventListener("submit",async e=>{
    body.discount_authorizer_username=username;body.discount_authorizer_password=password;
    sale=await api("/api/sales",{method:"POST",body:JSON.stringify(body)});
   }
-  $("#pos-result").textContent="Venda #"+sale.id+" registrada. Total: "+money(sale.total)+". Operador: "+sale.operator+".";
-  state.posCart=[];renderPosCart();e.target.reset();document.querySelectorAll("#pos-payment-rows .pos-payment-row").forEach((row,index)=>{if(index>0)row.remove();});updatePaymentTotal();await refreshCashRegister();await loadProducts();notice("Venda registrada e estoque atualizado.");
+  state.lastSale=sale;$("#pos-result").textContent="Venda #"+sale.id+" registrada. Total: "+money(sale.total)+". Operador: "+sale.operator+".";
+  state.posCart=[];renderPosCart();$("#pos-payment-stage").classList.remove("payment-active");$("#pos-start-payment").classList.remove("hidden");e.target.reset();document.querySelectorAll("#pos-payment-rows .pos-payment-row").forEach((row,index)=>{if(index>0)row.remove();});updatePaymentTotal();await refreshCashRegister();await loadProducts();notice("Venda registrada e estoque atualizado.");
  }catch(err){notice(err.message,true)}
 });
 
