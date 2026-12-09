@@ -607,10 +607,12 @@ def main():
                 receipt_popup = receipt_popup_info.value
                 receipt_popup.wait_for_load_state("load")
                 receipt_text = receipt_popup.locator("body").inner_text()
-                assert "COMPROVANTE NÃO FISCAL" in receipt_text
-                assert "Venda #2" in receipt_text
-                assert "E2E-PROD-001 · Produto E2E" in receipt_text
-                assert "Total: R$ 20,00" in receipt_text
+                # Intl.NumberFormat pode inserir espaço inseparável entre R$ e o valor.
+                normalized_receipt_text = receipt_text.replace("\\u00a0", " ")
+                assert "COMPROVANTE NÃO FISCAL" in normalized_receipt_text
+                assert "Venda #2" in normalized_receipt_text
+                assert "E2E-PROD-001 · Produto E2E" in normalized_receipt_text
+                assert "Total: R$ 20,00" in normalized_receipt_text
                 receipt_popup.close()
 
                 assert "Saldo: 10.000 UN" in mobile_page.locator("#stock-result").inner_text()
