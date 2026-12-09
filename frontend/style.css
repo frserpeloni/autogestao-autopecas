@@ -75,3 +75,5 @@
  .pos-mobile-brand+.pos-heading{margin-bottom:16px}
 }
 @media(min-width:721px){.pos-mobile-brand,.pos-bottom-nav,.pos-start-payment{display:none!important}.pos-payment-section{display:block!important}}
+
+@media(max-width:720px){body.mobile-menu-open #app-panel>nav{display:grid;grid-template-columns:1fr 1fr;padding:10px;background:#202020}body.mobile-menu-open #app-panel>nav button{display:block!important;min-height:44px}body.mobile-menu-open #app-panel>nav button[data-tab="pos"]{grid-column:1/-1}}
