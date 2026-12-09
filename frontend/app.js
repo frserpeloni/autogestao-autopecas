@@ -1,4 +1,4 @@
-const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,receivingPurchaseId:null,receivingIdempotencyKey:null,registerId:null,posCart:[],sales:[],payables:[],permissionUsers:[],permissionCatalog:[],selectedPermissionUserId:null,lastSale:null,csvImportContent:null,csvImportPreview:null};
+const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,receivingPurchaseId:null,receivingIdempotencyKey:null,registerId:null,posCart:[],posSaleIdempotencyKey:null,sales:[],payables:[],permissionUsers:[],permissionCatalog:[],selectedPermissionUserId:null,lastSale:null,csvImportContent:null,csvImportPreview:null};
 const $=s=>document.querySelector(s);
 const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.__autogestaoPermissions.includes(code);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
@@ -272,16 +272,16 @@ $("#pos-add-form").addEventListener("submit",e=>{
  if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(discount)||discount<0){notice("Quantidade ou desconto inválido.",true);return;}
  const gross=quantity*unit_price;
  if(discount>gross){notice("Desconto maior que o valor do item.",true);return;}
- state.posCart.push({product_id:product.id,sku:product.sku,description:product.description,quantity,unit_price,discount});
+ state.posSaleIdempotencyKey=null;state.posCart.push({product_id:product.id,sku:product.sku,description:product.description,quantity,unit_price,discount});
  $("#pos-product-search").value="";e.target.elements.quantity.value="1.000";e.target.elements.discount.value="0.00";
  renderPosCart();$("#pos-product-search").focus();notice("Produto adicionado ao carrinho.");
 });
-$("#pos-cart").addEventListener("change",e=>{const field=e.target.closest("[data-pos-quantity]");if(!field)return;const index=Number(field.dataset.posQuantity),quantity=Number(field.value);if(!Number.isFinite(quantity)||quantity<=0){notice("Informe uma quantidade maior que zero.",true);renderPosCart();return;}state.posCart[index].quantity=quantity;renderPosCart();});
+$("#pos-cart").addEventListener("change",e=>{const field=e.target.closest("[data-pos-quantity]");if(!field)return;const index=Number(field.dataset.posQuantity),quantity=Number(field.value);if(!Number.isFinite(quantity)||quantity<=0){notice("Informe uma quantidade maior que zero.",true);renderPosCart();return;}state.posSaleIdempotencyKey=null;state.posCart[index].quantity=quantity;renderPosCart();});
 $("#pos-cart").addEventListener("click",e=>{
  const btn=e.target.closest("[data-pos-remove]");if(!btn)return;
- state.posCart.splice(Number(btn.dataset.posRemove),1);renderPosCart();
+ state.posSaleIdempotencyKey=null;state.posCart.splice(Number(btn.dataset.posRemove),1);renderPosCart();
 });
-$("#pos-clear-cart").addEventListener("click",()=>{if(!state.posCart.length)return;if(!window.confirm("Limpar todos os produtos desta venda?"))return;state.posCart=[];renderPosCart();notice("Venda limpa.");});
+$("#pos-clear-cart").addEventListener("click",()=>{if(!state.posCart.length)return;if(!window.confirm("Limpar todos os produtos desta venda?"))return;state.posSaleIdempotencyKey=null;state.posCart=[];renderPosCart();notice("Venda limpa.");});
 $("#pos-start-payment").addEventListener("click",()=>{if(!state.registerId){notice("Abra o caixa antes de finalizar a venda.",true);return;}if(!state.posCart.length){notice("Adicione produtos ao carrinho.",true);return;}$("#pos-payment-stage").classList.add("payment-active");$("#pos-start-payment").classList.add("hidden");});
 $("#pos-payment-back").addEventListener("click",()=>{$("#pos-payment-stage").classList.remove("payment-active");$("#pos-start-payment").classList.remove("hidden");});
 document.querySelector(".pos-bottom-nav").addEventListener("click",event=>{const button=event.target.closest("[data-pos-nav]");if(!button)return;const action=button.dataset.posNav;if(action==="history"){document.querySelector('[data-tab="sales"]').click();return;}if(action==="menu"){document.body.classList.toggle("mobile-menu-open");return;}if(action==="client"){notice("Cadastro e seleção de clientes ainda não estão disponíveis no PDV.");return;}if(action==="receipt"){printSaleReceipt(state.lastSale);}});
@@ -297,7 +297,8 @@ $("#pos-payment-form").addEventListener("submit",async e=>{
  }));
  const paidCents=payments.reduce((sum,p)=>sum+Math.round(Number(p.amount)*100),0);
  if(payments.some(p=>Number(p.amount)<=0)||paidCents!==Math.round(total*100)){notice("A soma das formas de pagamento deve ser igual ao total da venda.",true);return;}
- const body={idempotency_key:"pos-"+Date.now()+"-"+Math.random().toString(36).slice(2,12),items:state.posCart.map(x=>({product_id:x.product_id,quantity:x.quantity.toFixed(3),discount:x.discount.toFixed(2)})),payments};
+ if(!state.posSaleIdempotencyKey)state.posSaleIdempotencyKey="pos-"+Date.now()+"-"+Math.random().toString(36).slice(2,12);
+  const body={idempotency_key:state.posSaleIdempotencyKey,items:state.posCart.map(x=>({product_id:x.product_id,quantity:x.quantity.toFixed(3),discount:x.discount.toFixed(2)})),payments};
  try{
   let sale;
   try{sale=await api("/api/sales",{method:"POST",body:JSON.stringify(body)});}
@@ -310,7 +311,7 @@ $("#pos-payment-form").addEventListener("submit",async e=>{
    body.discount_authorizer_username=username;body.discount_authorizer_password=password;
    sale=await api("/api/sales",{method:"POST",body:JSON.stringify(body)});
   }
-  state.lastSale=sale;$("#pos-result").textContent="Venda #"+sale.id+" registrada. Total: "+money(sale.total)+". Operador: "+sale.operator+".";
+  state.lastSale=sale;state.posSaleIdempotencyKey=null;$("#pos-result").textContent="Venda #"+sale.id+" registrada. Total: "+money(sale.total)+". Operador: "+sale.operator+".";
   state.posCart=[];renderPosCart();$("#pos-payment-stage").classList.remove("payment-active");$("#pos-start-payment").classList.remove("hidden");e.target.reset();document.querySelectorAll("#pos-payment-rows .pos-payment-row").forEach((row,index)=>{if(index>0)row.remove();});updatePaymentTotal();await refreshCashRegister();await loadProducts();notice("Venda registrada e estoque atualizado.");
  }catch(err){notice(err.message,true)}
 });
