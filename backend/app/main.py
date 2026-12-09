@@ -248,7 +248,7 @@ def preview_product_import(payload: ProductCsvImportRequest, user: User = Depend
                      "description": item["product"]["description"],
                      "barcode": item["product"]["barcode"],
                      "sale_price": item["product"]["sale_price"],
-                     "initial_stock": item["initial_stock"]} for item in result["rows"][:100]
+                     "initial_stock": item["initial_stock"]} for item in result["rows"][:100]]
     }
 
 
