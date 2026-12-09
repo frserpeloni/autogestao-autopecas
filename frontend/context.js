@@ -11,7 +11,7 @@
   };
   function readSavedContext() {
     try {
-      const value = readSavedContext();
+      const value = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
       return value && typeof value === "object" && !Array.isArray(value) ? value : {};
     } catch {
       return {};
