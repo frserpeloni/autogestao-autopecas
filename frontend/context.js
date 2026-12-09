@@ -143,12 +143,26 @@
     const branchId = Number(document.querySelector("#context-branch").value);
     const posId = Number(document.querySelector("#context-pos").value);
     const previousToken = state.token;
+    const savedContext = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
+    const changingContext = !!(savedContext.branch_id && savedContext.pos_id)
+      && (Number(savedContext.branch_id) !== branchId || Number(savedContext.pos_id) !== posId);
+    if (changingContext && state.posCart?.length) {
+      notice("Finalize ou limpe a venda em andamento antes de trocar de filial ou PDV.", true);
+      document.querySelector("#context-result").textContent = "Há itens no carrinho do PDV atual. A troca foi bloqueada para evitar registrar a venda em outro caixa.";
+      return;
+    }
     try {
       const result = await originalApi("/api/auth/context", {
         method: "POST",
         body: JSON.stringify({ branch_id: branchId, pos_id: posId })
       });
       state.token = result.access_token;
+      if (changingContext) {
+        state.posSaleIdempotencyKey = null;
+        state.lastSale = null;
+        const resultPanel = document.querySelector("#pos-result");
+        if (resultPanel) resultPanel.textContent = "";
+      }
       localStorage.setItem("autogestao_token", state.token);
       // A nova sessão deve ser ativada sem aguardar a revogação da anterior.
       const previousRevocation = previousToken
