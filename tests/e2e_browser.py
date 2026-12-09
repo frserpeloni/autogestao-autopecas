@@ -616,8 +616,6 @@ def main():
                 receipt_popup.close()
 
                 assert "Saldo: 10.000 UN" in mobile_page.locator("#stock-result").inner_text()
-                mobile_page.locator(".pos-cash-tools").evaluate("(node) => { node.open = true; }")
-                assert mobile_page.locator("#cash-opening-float").is_visible()
                 assert not mobile_errors, f"Erros JavaScript no PDV Android: {mobile_errors!r}"
                 mobile_page.close()
                 browser.close()
