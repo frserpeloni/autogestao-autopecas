@@ -330,10 +330,36 @@ def main():
                 # A segunda tentativa precisa reutilizar a chave de idempotência e
                 # retornar a venda existente sem baixar o estoque novamente.
                 sale_attempts = {"count": 0}
+                sale_events = []
+
+                def capture_sale_request(request):
+                    if request.url.endswith("/api/sales"):
+                        sale_events.append({
+                            "event": "request",
+                            "method": request.method,
+                            "post_data": request.post_data,
+                        })
+
+                def capture_sale_response(response):
+                    if response.url.endswith("/api/sales"):
+                        sale_events.append({
+                            "event": "response",
+                            "status": response.status,
+                            "body": response.text(),
+                        })
+
+                page.on("request", capture_sale_request)
+                page.on("response", capture_sale_response)
+
                 def lose_first_sale_response(route):
                     sale_attempts["count"] += 1
                     if sale_attempts["count"] == 1:
-                        route.fetch()
+                        fetched = route.fetch()
+                        sale_events.append({
+                            "event": "simulated_lost_response",
+                            "status": fetched.status,
+                            "body": fetched.text(),
+                        })
                         route.abort()
                     else:
                         route.continue_()
@@ -344,8 +370,21 @@ def main():
                     "() => document.querySelector('#notice')?.classList.contains('error')"
                 )
                 page.get_by_role("button", name="Confirmar pagamento").click()
-                page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
-                page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
+                try:
+                    page.get_by_text("Venda registrada e estoque atualizado.").wait_for(timeout=15000)
+                    page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for(timeout=15000)
+                except Exception as error:
+                    notice_error = page.locator("#notice").inner_text()
+                    result_text = page.locator("#pos-result").inner_text()
+                    server_log.flush()
+                    server_output = server_log_path.read_text(encoding="utf-8", errors="replace")
+                    raise AssertionError(
+                        "Falha na repetição idempotente da venda. "
+                        f"tentativas={sale_attempts['count']}; aviso={notice_error!r}; "
+                        f"resultado={result_text!r}; eventos_venda={sale_events!r}; "
+                        f"eventos_api={api_events!r}; erros_javascript={page_errors!r}; "
+                        f"log_servidor={server_output[-12000:]!r}"
+                    ) from error
                 page.unroute("**/api/sales", lose_first_sale_response)
                 assert sale_attempts["count"] == 2, (
                     "A venda deveria ter sido enviada novamente após a resposta perdida."
