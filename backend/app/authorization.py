@@ -13,7 +13,7 @@ PERMISSION_CODES = frozenset({
     "branch.read", "branch.manage", "pos.read", "pos.manage",
     "user.read", "user.manage", "user.scope.manage", "role.assign",
     "discount.limit.manage",
-    "product.read", "product.create", "product.update", "product.price.update",
+    "product.read", "product.create", "product.update", "product.price.update", "product.import",
     "inventory.read", "inventory.adjust", "inventory.movement.read",
     "supplier.manage", "purchase.read", "purchase.create", "purchase.update",
     "purchase.receive", "purchase.receive.override", "purchase.receive.reverse",

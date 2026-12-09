@@ -1,4 +1,6 @@
 import os
+import csv
+import io
 import secrets
 from pathlib import Path
 from decimal import Decimal, ROUND_HALF_UP
@@ -10,8 +12,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
 from backend.app.authorization import effective_permissions, require_permission
-from backend.app.models import Branch, CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, PurchaseReceipt, PurchaseReceiptItem, Sale, SaleItem, SalePayment, Supplier, User, UserBranchAccess, VehicleApplication
-from backend.app.schemas import CashMovementCreate, CashRegisterClose, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseReceiveCreate, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
+from backend.app.models import AuthorizationAudit, Branch, CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, PurchaseReceipt, PurchaseReceiptItem, Sale, SaleItem, SalePayment, Supplier, User, UserBranchAccess, VehicleApplication
+from backend.app.schemas import CashMovementCreate, CashRegisterClose, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductCsvImportRequest, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseReceiveCreate, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import bearer, get_authenticated_user, get_current_user, issue_token, revoke_session, verify_password
 from backend.app.finance import router as finance_router
 from backend.app.organization import router as organization_router
@@ -138,6 +140,165 @@ def list_supplier_selection(user: User = Depends(get_current_user), db: Session 
 def list_products(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_permission(user, db, "product.read", target_type="product")
     return list(db.scalars(select(Product).where(Product.company_id == user.company_id).order_by(Product.id)))
+
+
+CSV_PRODUCT_COLUMNS = {
+    "sku": ("sku",), "barcode": ("barcode", "codigo_barras", "código de barras"),
+    "description": ("description", "descricao", "descrição", "produto"),
+    "brand": ("brand", "marca"), "manufacturer_code": ("manufacturer_code", "codigo_fabricante"),
+    "oem_code": ("oem_code", "codigo_oem"), "category": ("category", "categoria"),
+    "subcategory": ("subcategory", "subcategoria"), "unit": ("unit", "unidade"),
+    "sale_price": ("sale_price", "preco_venda", "preço_venda", "preco", "preço"),
+    "initial_stock": ("initial_stock", "saldo_inicial", "estoque_inicial", "quantidade"),
+    "unit_cost": ("unit_cost", "custo_unitario", "custo"),
+}
+
+
+def _csv_decimal(value: str, field: str, row_number: int) -> Decimal:
+    raw = (value or "").strip().replace("R$", "").replace(" ", "")
+    if not raw:
+        return Decimal("0")
+    if "," in raw:
+        raw = raw.replace(".", "").replace(",", ".")
+    try:
+        number = Decimal(raw)
+    except Exception:
+        raise ValueError(f"Linha {row_number}: valor inválido em {field}.")
+    if not number.is_finite() or number < 0:
+        raise ValueError(f"Linha {row_number}: {field} deve ser um número não negativo.")
+    return number
+
+
+def _parse_product_csv(content: str, user: User, db: Session) -> dict:
+    if len(content.encode("utf-8")) > 2_000_000:
+        raise HTTPException(status_code=413, detail="Arquivo CSV excede o limite de 2 MB.")
+    content = content.lstrip("\ufeff")
+    sample = content[:4096]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=";,\t")
+    except csv.Error:
+        dialect = csv.excel
+    reader = csv.DictReader(io.StringIO(content), dialect=dialect)
+    if not reader.fieldnames:
+        raise HTTPException(status_code=422, detail="CSV vazio ou sem cabeçalho.")
+    normalized_headers = {str(h).strip().lower(): h for h in reader.fieldnames if h}
+    aliases = {}
+    for field, names in CSV_PRODUCT_COLUMNS.items():
+        for alias in names:
+            if alias in normalized_headers:
+                aliases[field] = normalized_headers[alias]
+                break
+    missing = [field for field in ("sku", "description", "sale_price") if field not in aliases]
+    if missing:
+        raise HTTPException(status_code=422, detail="Colunas obrigatórias ausentes: " + ", ".join(missing))
+    rows, errors, seen_skus, seen_barcodes = [], [], set(), set()
+    existing_skus = {x.casefold() for x in db.scalars(select(Product.sku).where(Product.company_id == user.company_id))}
+    existing_barcodes = {x for x in db.scalars(select(Product.barcode).where(
+        Product.company_id == user.company_id, Product.barcode.is_not(None)))}
+    for row_number, raw in enumerate(reader, start=2):
+        if not any(str(v or "").strip() for v in raw.values()):
+            continue
+        try:
+            values = {field: str(raw.get(header) or "").strip() for field, header in aliases.items()}
+            product_data = {
+                "sku": values.get("sku", ""),
+                "barcode": values.get("barcode") or None,
+                "description": values.get("description", ""),
+                "brand": values.get("brand") or None,
+                "manufacturer_code": values.get("manufacturer_code") or None,
+                "oem_code": values.get("oem_code") or None,
+                "category": values.get("category") or None,
+                "subcategory": values.get("subcategory") or None,
+                "unit": values.get("unit") or "UN",
+                "sale_price": _csv_decimal(values.get("sale_price", ""), "preço de venda", row_number),
+            }
+            product = ProductCreate.model_validate(product_data)
+            sku_key = product.sku.strip().casefold()
+            if sku_key in seen_skus or sku_key in existing_skus:
+                raise ValueError(f"Linha {row_number}: SKU duplicado ({product.sku}).")
+            seen_skus.add(sku_key)
+            initial_stock = _csv_decimal(values.get("initial_stock", "0"), "saldo inicial", row_number)
+            unit_cost = _csv_decimal(values.get("unit_cost", "0"), "custo unitário", row_number)
+            if initial_stock > 0 and "inventory.adjust" not in effective_permissions(user, db):
+                raise ValueError(f"Linha {row_number}: falta permissão para importar saldo inicial.")
+            barcode = product.barcode
+            if barcode:
+                if barcode in seen_barcodes:
+                    raise ValueError(f"Linha {row_number}: código de barras repetido no arquivo ({barcode}).")
+                if barcode in existing_barcodes:
+                    raise ValueError(f"Linha {row_number}: código de barras já cadastrado ({barcode}).")
+                seen_barcodes.add(barcode)
+            rows.append({"row": row_number, "product": product.model_dump(mode="json"),
+                         "initial_stock": str(initial_stock), "unit_cost": str(unit_cost)})
+        except Exception as exc:
+            errors.append(str(exc))
+    if len(rows) + len(errors) > 5000:
+        raise HTTPException(status_code=413, detail="O CSV excede o limite de 5.000 linhas.")
+    return {"total_rows": len(rows) + len(errors), "valid_rows": len(rows),
+            "error_count": len(errors), "errors": errors, "rows": rows}
+
+
+@app.post("/api/products/import-preview")
+def preview_product_import(payload: ProductCsvImportRequest, user: User = Depends(get_current_user),
+                           db: Session = Depends(get_db)):
+    require_permission(user, db, "product.import", target_type="product_import")
+    result = _parse_product_csv(payload.csv_content, user, db)
+    return {key: value for key, value in result.items() if key != "rows"} | {
+        "preview": [{"row": item["row"], "sku": item["product"]["sku"],
+                     "description": item["product"]["description"],
+                     "barcode": item["product"]["barcode"],
+                     "sale_price": item["product"]["sale_price"],
+                     "initial_stock": item["initial_stock"]} for item in result["rows"][:100]
+    }
+
+
+@app.post("/api/products/import", status_code=201)
+def import_products(payload: ProductCsvImportRequest, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    require_permission(user, db, "product.import", target_type="product_import")
+    result = _parse_product_csv(payload.csv_content, user, db)
+    if result["error_count"]:
+        raise HTTPException(status_code=422, detail={
+            "message": "Importação cancelada. Corrija os erros indicados e envie o arquivo novamente.",
+            "errors": result["errors"], "valid_rows": result["valid_rows"]
+        })
+    created, movements = [], 0
+    try:
+        for item in result["rows"]:
+            product = Product(company_id=user.company_id, **item["product"])
+            db.add(product)
+            db.flush()
+            quantity = Decimal(item["initial_stock"])
+            if quantity > 0:
+                db.add(InventoryMovement(
+                    company_id=user.company_id,
+                    branch_id=getattr(user, "operational_branch_id", None),
+                    pos_id=getattr(user, "operational_pos_id", None),
+                    product_id=product.id, direction="IN", quantity=quantity,
+                    unit_cost=Decimal(item["unit_cost"]),
+                    reference="IMPORTACAO_CSV", notes="Saldo inicial informado na importação CSV.",
+                    created_by=user.username,
+                ))
+                movements += 1
+            created.append({"id": product.id, "sku": product.sku})
+        db.add(AuthorizationAudit(
+            company_id=user.company_id, actor_user_id=user.id,
+            action="product.csv.import", target_type="product_import",
+            target_id="batch", result="CHANGE",
+            reason="Importação CSV de produtos.",
+            metadata_json={"created_count": len(created), "initial_stock_movements": movements,
+                           "skus": [item["sku"] for item in created[:100]]},
+            occurred_at=datetime.now(timezone.utc),
+        ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Conflito de SKU durante a importação. Nenhum produto foi importado.")
+    except Exception:
+        db.rollback()
+        raise
+    return {"created_count": len(created), "initial_stock_movements": movements, "products": created}
+
 
 @app.get("/api/products/{product_id}", response_model=ProductRead)
 def get_product(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):

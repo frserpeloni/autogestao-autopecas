@@ -25,6 +25,10 @@ class ProductCreate(BaseModel):
     unit: str = Field(default="UN", min_length=1, max_length=12)
     sale_price: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=14, decimal_places=2)
 
+class ProductCsvImportRequest(BaseModel):
+    csv_content: str = Field(min_length=1, max_length=2_000_000)
+
+
 class ProductRead(ProductCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
