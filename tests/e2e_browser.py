@@ -204,6 +204,15 @@ def main():
                 }) if "/api/cash-registers/" in request.url else None)
                 page.goto(BASE_URL, wait_until="networkidle")
 
+                # JSON corrompido no contexto salvo não pode derrubar a inicialização.
+                page.evaluate("localStorage.setItem('autogestao_context', '{json-invalido')")
+                page.reload(wait_until="networkidle")
+                assert not page_errors, (
+                    "Contexto salvo inválido provocou erro JavaScript: "
+                    f"{page_errors!r}"
+                )
+                page.evaluate("localStorage.removeItem('autogestao_context')")
+
                 page.get_by_label("Empresa / Código").fill("tiger")
                 page.get_by_label("Usuário").fill("admin")
                 page.get_by_label("Senha").fill("E2E-Password-2026!")
