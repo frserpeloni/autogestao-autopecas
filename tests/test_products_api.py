@@ -1472,9 +1472,6 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
     def test_manual_sale_stays_pending_without_stock_movement_then_reconciles_once(self):
         headers = self.tokens["empresa-a"]
@@ -1514,6 +1511,7 @@ if __name__ == "__main__":
                 "reason":"Tentativa repetida."
             })
         self.assertEqual(repeated.status_code, 409)
+        self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
 
     def test_manual_sale_discrepancy_requires_owner_approval(self):
         headers = self.tokens["empresa-a"]
@@ -1531,3 +1529,11 @@ if __name__ == "__main__":
         payload.update({"owner_username":"owner-fixture","owner_password":"owner-fixture-pass"})
         approved = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile", headers=self.tokens["owner"], json=payload)
         self.assertEqual(approved.status_code, 200, approved.text)
+        self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+
