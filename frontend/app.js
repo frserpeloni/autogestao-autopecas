@@ -237,7 +237,7 @@ $("#pos-add-form").addEventListener("submit",e=>{
  if(discount>gross){notice("Desconto maior que o valor do item.",true);return;}
  state.posCart.push({product_id:product.id,sku:product.sku,description:product.description,quantity,unit_price,discount});
  $("#pos-product-search").value="";e.target.elements.quantity.value="1.000";e.target.elements.discount.value="0.00";
- renderPosCart();notice("Produto adicionado ao carrinho.");
+ renderPosCart();$("#pos-product-search").focus();notice("Produto adicionado ao carrinho.");
 });
 $("#pos-cart").addEventListener("change",e=>{const field=e.target.closest("[data-pos-quantity]");if(!field)return;const index=Number(field.dataset.posQuantity),quantity=Number(field.value);if(!Number.isFinite(quantity)||quantity<=0){notice("Informe uma quantidade maior que zero.",true);renderPosCart();return;}state.posCart[index].quantity=quantity;renderPosCart();});
 $("#pos-cart").addEventListener("click",e=>{
