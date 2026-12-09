@@ -1,4 +1,4 @@
-const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,receivingPurchaseId:null,receivingIdempotencyKey:null,registerId:null,posCart:[],sales:[],payables:[],permissionUsers:[],permissionCatalog:[],selectedPermissionUserId:null,lastSale:null};
+const state={token:localStorage.getItem("autogestao_token")||"",products:[],suppliers:[],editingPurchaseId:null,receivingPurchaseId:null,receivingIdempotencyKey:null,registerId:null,posCart:[],sales:[],payables:[],permissionUsers:[],permissionCatalog:[],selectedPermissionUserId:null,lastSale:null,csvImportContent:null,csvImportPreview:null};
 const $=s=>document.querySelector(s);
 const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.__autogestaoPermissions.includes(code);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
@@ -94,6 +94,7 @@ $("#permission-grants-list").addEventListener("click",async event=>{
 });
 
 async function refresh(){
+  $("#csv-import-panel").classList.toggle("hidden",!hasPermission("product.import"));
  if(hasPermission("product.read"))await loadProducts();
  if(hasPermission("supplier.manage"))await loadSuppliers();
  if(hasPermission("inventory.read")&&!hasPermission("product.read")){const products=await api("/api/selection/products");fillSelect("#stock-product",products,p=>p.sku+" · "+p.description);if(products.length)await loadStockBalance(products[0].id)}
@@ -165,6 +166,42 @@ $("#discount-limit-form").addEventListener("submit",async e=>{
  try{const userId=$("#discount-user").value;const value=$("#discount-limit-value").value;const result=await api("/api/users/"+userId+"/discount-limit",{method:"PATCH",body:JSON.stringify({discount_limit_pct:value})});$("#discount-limit-result").textContent="Limite de "+result.username+" salvo em "+result.discount_limit_pct+"%.";await loadDiscountLimits();notice("Limite de desconto atualizado.");}
  catch(err){notice(err.message,true)}
 });
+
+$("#csv-import-preview").addEventListener("click",async()=>{
+  const file=$("#csv-import-file").files[0];
+  if(!file){notice("Selecione um arquivo CSV.",true);return;}
+  if(file.size>2*1024*1024){notice("O arquivo excede o limite de 2 MB.",true);return;}
+  try{
+    const content=await file.text();
+    const result=await api("/api/products/import-preview",{method:"POST",body:JSON.stringify({csv_content:content})});
+    state.csvImportContent=content;state.csvImportPreview=result;
+    $("#csv-import-summary").textContent=result.valid_rows+" linha(s) válida(s), "+result.error_count+" erro(s), "+result.total_rows+" linha(s) analisada(s).";
+    $("#csv-import-errors").textContent=(result.errors||[]).join("\\n")||"Nenhum erro encontrado.";
+    $("#csv-import-errors").classList.toggle("hidden",!result.error_count);
+    $("#csv-import-table").innerHTML=(result.preview||[]).map(row=>"<tr><td>"+esc(row.row)+"</td><td>"+esc(row.sku)+"</td><td>"+esc(row.description)+"</td><td>"+esc(row.barcode||"")+"</td><td>"+money(row.sale_price)+"</td><td>"+esc(row.initial_stock)+"</td></tr>").join("");
+    $("#csv-import-confirm").disabled=result.error_count>0||result.valid_rows===0;
+    $("#csv-import-result").classList.remove("hidden");
+    notice("Prévia concluída. Confira os dados antes de importar.");
+  }catch(err){state.csvImportContent=null;state.csvImportPreview=null;notice(err.message,true)}
+});
+$("#csv-import-confirm").addEventListener("click",async()=>{
+  if(!state.csvImportContent||!state.csvImportPreview||state.csvImportPreview.error_count>0){notice("Faça uma prévia sem erros antes de importar.",true);return;}
+  const button=$("#csv-import-confirm");button.disabled=true;
+  try{
+    const result=await api("/api/products/import",{method:"POST",body:JSON.stringify({csv_content:state.csvImportContent})});
+    $("#csv-import-summary").textContent=result.created_count+" produto(s) importado(s), "+result.initial_stock_movements+" saldo(s) inicial(is) registrado(s).";
+    $("#csv-import-confirm").classList.add("hidden");
+    state.csvImportContent=null;state.csvImportPreview=null;
+    await loadProducts();
+    notice("Importação concluída. Confira a lista de produtos e os saldos.");
+  }catch(err){notice(err.message,true);button.disabled=false}
+});
+$("#csv-import-file").addEventListener("change",()=>{
+  state.csvImportContent=null;state.csvImportPreview=null;
+  $("#csv-import-result").classList.add("hidden");$("#csv-import-confirm").classList.remove("hidden");
+  $("#csv-import-confirm").disabled=true;
+});
+
 $("#product-form").onsubmit=async e=>{e.preventDefault();try{await api("/api/products",{method:"POST",body:JSON.stringify(formData(e.target))});e.target.reset();await loadProducts();notice("Produto cadastrado.")}catch(err){notice(err.message,true)}};
 $("#supplier-form").onsubmit=async e=>{e.preventDefault();try{await api("/api/suppliers",{method:"POST",body:JSON.stringify(formData(e.target))});e.target.reset();await loadSuppliers();notice("Fornecedor cadastrado.")}catch(err){notice(err.message,true)}};
 $("#stock-form").onsubmit=async e=>{e.preventDefault();try{const d=formData(e.target),id=d.product_id;delete d.product_id;if(!d.unit_cost)d.unit_cost=null;await api("/api/products/"+id+"/inventory/movements",{method:"POST",body:JSON.stringify(d)});const s=await api("/api/products/"+id+"/stock");$("#stock-result").textContent=s.sku+" · "+s.description+" · Saldo: "+s.quantity+" "+s.unit;notice("Movimento registrado.")}catch(err){notice(err.message,true)}};
