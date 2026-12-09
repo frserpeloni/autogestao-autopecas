@@ -320,11 +320,23 @@ def main():
                 page.get_by_role("button", name="Entrar no PDV").click()
                 page.get_by_text("Contexto operacional selecionado.").wait_for()
                 page.locator("#pos-payment-form [name='amount']").wait_for()
-                page.locator("#pos-payment-rows .pos-payment-row [name='amount']").fill("10.00")
+                # Divide o total exibido em duas formas de pagamento, sem assumir
+                # preço ou quantidade fixos no cenário de homologação.
+                import re
+                from decimal import Decimal, ROUND_HALF_UP
+                total_text = page.locator("#pos-total").inner_text()
+                total_match = re.search(r"R\$\s*([\d.]+,\d{2})", total_text)
+                assert total_match, f"Total da venda não identificado: {total_text!r}"
+                sale_total = Decimal(total_match.group(1).replace(".", "").replace(",", "."))
+                first_amount = (sale_total / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                second_amount = sale_total - first_amount
+                page.locator("#pos-payment-rows .pos-payment-row [name='amount']").fill(
+                    f"{first_amount:.2f}"
+                )
                 page.get_by_role("button", name="Adicionar outra forma").click()
                 second_payment = page.locator("#pos-payment-rows .pos-payment-row").nth(1)
                 second_payment.locator("[name='method']").select_option("CARTAO")
-                second_payment.locator("[name='amount']").fill("10.00")
+                second_payment.locator("[name='amount']").fill(f"{second_amount:.2f}")
                 second_payment.locator("[name='machine']").fill("Maquininha E2E")
                 # Simula perda da resposta depois de o servidor confirmar a venda.
                 # A segunda tentativa precisa reutilizar a chave de idempotência e
