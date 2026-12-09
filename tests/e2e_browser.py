@@ -578,7 +578,7 @@ def main():
                 mobile_page.locator("#tab-pos").wait_for(state="visible")
                 assert mobile_page.locator('nav button[data-tab="pos"]').is_visible()
                 assert not mobile_page.locator('nav button[data-tab="products"]').is_visible()
-                assert mobile_page.get_by_role("heading", name="Nova venda").is_visible()
+                assert mobile_page.get_by_role("heading", name="Frente de Caixa").is_visible()
                 assert not mobile_page.locator(".pos-cash-tools").evaluate("(node) => node.open")
                 mobile_page.get_by_role("button", name="Abrir caixa para iniciar as vendas").wait_for(state="visible")
                 mobile_page.get_by_role("button", name="Abrir caixa para iniciar as vendas").click()
@@ -592,7 +592,8 @@ def main():
                 mobile_payment = mobile_page.locator("#pos-payment-rows .pos-payment-row").first
                 mobile_payment.locator("[name=method]").select_option("PIX")
                 mobile_payment.locator("[name=amount]").fill("20.00")
-                mobile_page.get_by_role("button", name="Finalizar venda").click()
+                mobile_page.get_by_role("button", name="FINALIZAR VENDA").click()
+                mobile_page.get_by_role("button", name="Confirmar pagamento").click()
                 mobile_page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 mobile_page.get_by_text("Venda #2 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
                 assert "Saldo: 10.000 UN" in mobile_page.locator("#stock-result").inner_text()
