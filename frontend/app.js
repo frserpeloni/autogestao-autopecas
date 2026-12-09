@@ -2,7 +2,7 @@ const state={token:localStorage.getItem("autogestao_token")||"",products:[],supp
 const $=s=>document.querySelector(s);
 const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.__autogestaoPermissions.includes(code);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
-async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.detail||"Falha na operação ("+r.status+")");return data}
+async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok){const detail=data.detail;const message=typeof detail==="string"?detail:(detail&&typeof detail==="object"?(detail.message||JSON.stringify(detail)):"Falha na operação ("+r.status+")");throw new Error(message)}return data}
 function showApp(on){$("#login-panel").classList.toggle("hidden",on);$("#app-panel").classList.toggle("hidden",!on);$("#logout").classList.toggle("hidden",!on)}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
 function fillSelect(id,items,label){$(id).innerHTML=items.map(x=>'<option value="'+x.id+'">'+label(x)+'</option>').join("")}
