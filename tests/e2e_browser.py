@@ -592,10 +592,10 @@ def main():
                 mobile_page.get_by_text("Produto adicionado ao carrinho.").wait_for()
                 assert "Produto E2E" in mobile_page.locator("#pos-cart").inner_text()
                 # Concluir a venda no próprio viewport Android e validar a baixa de estoque.
+                mobile_page.get_by_role("button", name="FINALIZAR VENDA").click()
                 mobile_payment = mobile_page.locator("#pos-payment-rows .pos-payment-row").first
                 mobile_payment.locator("[name=method]").select_option("PIX")
                 mobile_payment.locator("[name=amount]").fill("20.00")
-                mobile_page.get_by_role("button", name="FINALIZAR VENDA").click()
                 mobile_page.get_by_role("button", name="Confirmar pagamento").click()
                 mobile_page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 mobile_page.get_by_text("Venda #2 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
