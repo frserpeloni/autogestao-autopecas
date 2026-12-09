@@ -1532,6 +1532,10 @@ class ProductApiTests(unittest.TestCase):
             "sku":"DIVERSOS-DIFF-01", "description":"Produto diferença", "sale_price":"12.00"
         })
         product_id = product.json()["id"]
+        incoming = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"IN", "quantity":"1.000", "unit_cost":"5.0000"
+        })
+        self.assertEqual(incoming.status_code, 201, incoming.text)
         entry = self.client.post("/api/manual-sales", headers=headers, json={
             "idempotency_key":"diversos-diferenca-001", "amount":"10.00"
         })
