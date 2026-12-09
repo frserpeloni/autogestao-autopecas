@@ -1475,8 +1475,11 @@ class ProductApiTests(unittest.TestCase):
 
     def test_manual_sale_stays_pending_without_stock_movement_then_reconciles_once(self):
         headers = self.tokens["empresa-a"]
-        opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
-        self.assertEqual(opened.status_code, 201, opened.text)
+        opened = self.client.get("/api/cash-registers/current", headers=headers)
+        self.assertEqual(opened.status_code, 200, opened.text)
+        if opened.json().get("status") == "CLOSED":
+            opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
+            self.assertEqual(opened.status_code, 201, opened.text)
         product = self.client.post("/api/products", headers=headers, json={
             "sku":"DIVERSOS-TEST-01", "description":"Produto conciliado", "sale_price":"10.00"
         })
