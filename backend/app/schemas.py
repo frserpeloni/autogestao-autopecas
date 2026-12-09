@@ -180,6 +180,7 @@ class SalePaymentCreate(BaseModel):
 
 class SaleCreate(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=80)
+    register_id: int | None = Field(default=None, gt=0)
     items: list[SaleItemCreate] = Field(min_length=1, max_length=200)
     payments: list[SalePaymentCreate] = Field(min_length=1, max_length=10)
     discount_authorizer_username: str | None = Field(default=None, max_length=80)

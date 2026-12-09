@@ -1093,17 +1093,29 @@ def create_sale(payload: SaleCreate, user: User = Depends(get_current_user), db:
     if existing is not None:
         if existing.branch_id != branch_id or existing.pos_id != pos_id:
             raise HTTPException(status_code=409, detail="Chave de venda já vinculada a outro PDV.")
+        if payload.register_id is not None and existing.register_id != payload.register_id:
+            raise HTTPException(status_code=409, detail="Chave de venda vinculada a outro caixa.")
         return _sale_payload(existing, db)
 
-    register_claim = db.execute(update(CashRegister).where(
+    register_query = select(CashRegister).where(
         *_cash_register_scope(user), CashRegister.status == "OPEN"
-    ).values(id=CashRegister.id).execution_options(synchronize_session=False))
+    )
+    if payload.register_id is not None:
+        register_query = register_query.where(CashRegister.id == payload.register_id)
+    register_claim_query = update(CashRegister).where(
+        *_cash_register_scope(user), CashRegister.status == "OPEN"
+    )
+    if payload.register_id is not None:
+        register_claim_query = register_claim_query.where(CashRegister.id == payload.register_id)
+    register_claim = db.execute(
+        register_claim_query.values(id=CashRegister.id).execution_options(synchronize_session=False)
+    )
     if register_claim.rowcount < 1:
         db.rollback()
+        if payload.register_id is not None:
+            raise HTTPException(status_code=409, detail="O caixa original da venda não está aberto neste PDV.")
         raise HTTPException(status_code=409, detail="Abra o caixa antes de registrar vendas.")
-    register = db.scalar(select(CashRegister).where(
-        *_cash_register_scope(user), CashRegister.status == "OPEN"
-    ).order_by(CashRegister.id.desc()))
+    register = db.scalar(register_query.order_by(CashRegister.id.desc()))
     if register is None:
         db.rollback()
         raise HTTPException(status_code=409, detail="Caixa indisponível.")

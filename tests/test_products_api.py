@@ -420,6 +420,13 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(stock.json()["quantity"], "3.000")
         closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
         self.assertEqual(closed.status_code, 200, closed.text)
+        stale_register_sale = self.client.post("/api/sales", headers=headers, json={
+            "idempotency_key":"teste-venda-caixa-fechado-001",
+            "register_id":opened.json()["id"],
+            "items":[{"product_id":product_id,"quantity":"1.000","discount":"0.00"}],
+            "payments":[{"method":"DINHEIRO","amount":"10.00"}]
+        })
+        self.assertEqual(stale_register_sale.status_code, 409, stale_register_sale.text)
 
     def test_split_payment_is_reported_by_method_at_cash_close(self):
         headers = self.tokens["empresa-a"]

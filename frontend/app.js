@@ -298,7 +298,7 @@ $("#pos-payment-form").addEventListener("submit",async e=>{
  const paidCents=payments.reduce((sum,p)=>sum+Math.round(Number(p.amount)*100),0);
  if(payments.some(p=>Number(p.amount)<=0)||paidCents!==Math.round(total*100)){notice("A soma das formas de pagamento deve ser igual ao total da venda.",true);return;}
  if(!state.posSaleIdempotencyKey)state.posSaleIdempotencyKey="pos-"+Date.now()+"-"+Math.random().toString(36).slice(2,12);
-  const body={idempotency_key:state.posSaleIdempotencyKey,items:state.posCart.map(x=>({product_id:x.product_id,quantity:x.quantity.toFixed(3),discount:x.discount.toFixed(2)})),payments};
+  const body={idempotency_key:state.posSaleIdempotencyKey,register_id:state.registerId,items:state.posCart.map(x=>({product_id:x.product_id,quantity:x.quantity.toFixed(3),discount:x.discount.toFixed(2)})),payments};
  try{
   let sale;
   try{sale=await api("/api/sales",{method:"POST",body:JSON.stringify(body)});}
