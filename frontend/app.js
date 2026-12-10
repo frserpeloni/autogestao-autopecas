@@ -49,8 +49,8 @@ async function syncOfflineSales(){
    writeOfflineSales(items.filter(entry=>entry.idempotency_key!==item.idempotency_key));
    $("#pos-result").textContent="Venda #"+sale.id+" sincronizada. Total: "+money(sale.total)+".";
   }catch(error){
+   if(isNetworkFailure(error)){item.status="pending";item.error="Sem conexão. Nova tentativa necessária.";writeOfflineSales(items);notice("Conexão interrompida. A venda permanece pendente.",true);break;}
    item.status="blocked";item.error=error.message||"Falha ao sincronizar.";writeOfflineSales(items);
-   if(isNetworkFailure(error)){notice("Conexão interrompida. A venda permanece pendente.",true);break;}
   }
   renderOfflineSales();
  }
@@ -59,6 +59,7 @@ async function syncOfflineSales(){
 $("#pos-offline-sync")?.addEventListener("click",syncOfflineSales);
 window.addEventListener("online",renderOfflineSales);
 window.addEventListener("offline",renderOfflineSales);
+renderOfflineSales();
 
 function showApp(on){$("#login-panel").classList.toggle("hidden",on);$("#app-panel").classList.toggle("hidden",!on);$("#logout").classList.toggle("hidden",!on)}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
