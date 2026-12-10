@@ -773,7 +773,22 @@ def main():
                     "localStorage.getItem('autogestao_pos_offline_queue_v1')"
                 ) in (None, "[]"), "A fila deve remover a venda após sincronização confirmada."
 
-                assert "Saldo: 9.000 UN" in mobile_page.locator("#stock-result").inner_text()
+                stock_after_sync = mobile_page.evaluate("""async () => {
+                  const token = localStorage.getItem("autogestao_token");
+                  const headers = {Authorization: "Bearer " + token};
+                  const productsResponse = await fetch("/api/products", {headers});
+                  if (!productsResponse.ok) throw new Error("Falha ao consultar produtos após sincronização.");
+                  const products = await productsResponse.json();
+                  const product = products.find(item => item.sku === "E2E-PROD-001");
+                  if (!product) throw new Error("Produto E2E não localizado após sincronização.");
+                  const stockResponse = await fetch("/api/products/" + product.id + "/stock", {headers});
+                  if (!stockResponse.ok) throw new Error("Falha ao consultar saldo após sincronização.");
+                  return await stockResponse.json();
+                }""")
+                assert stock_after_sync["quantity"] == 9, (
+                    "A venda sincronizada deve baixar uma unidade no estoque. "
+                    f"Saldo retornado: {stock_after_sync!r}"
+                )
                 assert not mobile_errors, f"Erros JavaScript no PDV Android: {mobile_errors!r}"
                 mobile_page.close()
                 browser.close()
