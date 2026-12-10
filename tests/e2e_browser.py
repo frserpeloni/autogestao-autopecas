@@ -382,7 +382,14 @@ def main():
                             "status": fetched.status,
                             "body": fetched.text(),
                         })
-                        route.abort()
+                        # O servidor confirmou a venda, mas o gateway devolve erro
+                        # HTTP ao navegador. Assim o carrinho permanece e a segunda
+                        # tentativa reutiliza a mesma chave de idempotência.
+                        route.fulfill(
+                            status=502,
+                            content_type="application/json",
+                            body='{"detail":"Resposta temporariamente indisponível."}',
+                        )
                     else:
                         route.continue_()
 
