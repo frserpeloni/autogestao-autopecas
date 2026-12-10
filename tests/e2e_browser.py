@@ -765,6 +765,35 @@ def main():
                     && rows[0].payload.payments[0].amount === "20.00";
                 }""")
                 assert queued_payload, "A venda offline deve preservar payload, pagamento e status pendente."
+                # Uma venda pendente deve impedir a troca de filial/PDV.
+                original_context = mobile_page.evaluate("""() => ({
+                  branch: localStorage.getItem("autogestao_context")
+                    ? JSON.parse(localStorage.getItem("autogestao_context")).branch_id : null,
+                  pos: localStorage.getItem("autogestao_context")
+                    ? JSON.parse(localStorage.getItem("autogestao_context")).pos_id : null
+                })""")
+                mobile_page.get_by_role("button", name="Trocar filial / PDV").click()
+                mobile_page.locator("#context-panel").wait_for(state="visible")
+                mobile_page.locator("#context-pos").evaluate("""(select, posId) => {
+                  const option = document.createElement("option");
+                  option.value = String(Number(posId) + 999999);
+                  option.textContent = "PDV alternativo de teste";
+                  select.append(option);
+                }""", original_context["pos"])
+                mobile_page.locator("#context-pos").select_option(str(original_context["pos"] + 999999))
+                mobile_page.get_by_role("button", name="Entrar no PDV").click()
+                mobile_page.get_by_text(
+                  "Há vendas pendentes vinculadas ao caixa original. A troca foi bloqueada para preservar os registros e permitir a sincronização no contexto correto."
+                ).wait_for()
+                assert mobile_page.evaluate(
+                  "JSON.parse(localStorage.getItem('autogestao_pos_offline_queue_v1') || '[]').length"
+                ) == 1, "A tentativa de troca não deve remover a venda pendente."
+                mobile_page.locator("#context-pos").select_option(str(original_context["pos"]))
+                mobile_page.get_by_role("button", name="Entrar no PDV").click()
+                mobile_page.locator("#app-panel").wait_for(state="visible")
+                assert mobile_page.evaluate(
+                  "JSON.parse(localStorage.getItem('autogestao_pos_offline_queue_v1') || '[]').length"
+                ) == 1, "Retornar ao contexto original deve preservar a fila offline."
                 mobile_page.unroute("**/api/sales")
 
                 # HTTP 503 é temporário: preservar a venda na fila para nova tentativa.
