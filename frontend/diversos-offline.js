@@ -1,6 +1,5 @@
 (function () {
   "use strict";
-
   const DB_NAME = "sermax_diversos_offline";
   const STORE = "pending_manual_sales";
   const CONTEXT_KEY = "autogestao_context";
@@ -11,9 +10,7 @@
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, 1);
       request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains(STORE)) {
-          request.result.createObjectStore(STORE, { keyPath: "idempotency_key" });
-        }
+        if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE, { keyPath: "idempotency_key" });
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error || new Error("Falha no banco offline DIVERSOS."));
@@ -25,8 +22,7 @@
     const db = await openDb();
     try {
       return await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, mode);
-        const store = tx.objectStore(STORE);
+        const tx = db.transaction(STORE, mode), store = tx.objectStore(STORE);
         let value;
         operation(store, result => { value = result; });
         tx.oncomplete = () => resolve(value);
@@ -35,38 +31,15 @@
       });
     } finally { db.close(); }
   }
-
-  async function list() {
-    return transact("readonly", (store, set) => {
-      const request = store.getAll();
-      request.onsuccess = () => set(request.result || []);
-    });
-  }
-
-  async function add(item) {
-    return transact("readwrite", (store, set) => {
-      const request = store.get(item.idempotency_key);
-      request.onsuccess = () => {
-        if (request.result) { set(false); return; }
-        store.add(item);
-        set(true);
-      };
-    });
-  }
-
-  async function update(item) {
-    return transact("readwrite", (store, set) => {
-      store.put(item);
-      set(true);
-    });
-  }
-
-  async function remove(key) {
-    return transact("readwrite", (store, set) => {
-      store.delete(key);
-      set(true);
-    });
-  }
+  const list = () => transact("readonly", (store, set) => {
+    const request = store.getAll(); request.onsuccess = () => set(request.result || []);
+  });
+  const add = item => transact("readwrite", (store, set) => {
+    const request = store.get(item.idempotency_key);
+    request.onsuccess = () => { if (request.result) { set(false); return; } store.add(item); set(true); };
+  });
+  const update = item => transact("readwrite", (store, set) => { store.put(item); set(true); });
+  const remove = key => transact("readwrite", (store, set) => { store.delete(key); set(true); });
 
   function context() {
     try {
@@ -74,10 +47,29 @@
       return { branch_id: Number(value.branch_id), pos_id: Number(value.pos_id) };
     } catch { return { branch_id: 0, pos_id: 0 }; }
   }
-
   function authHeaders() {
     const token = localStorage.getItem("autogestao_token") || window.__autogestaoStartupToken || "";
     return { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) };
+  }
+  async function queue(payload) {
+    const current = context();
+    const savedContext = JSON.parse(localStorage.getItem(REGISTER_KEY) || "{}");
+    if (!savedContext.register_id || savedContext.branch_id !== current.branch_id || savedContext.pos_id !== current.pos_id) {
+      throw new TypeError("Sem conexão e sem confirmação do caixa original. O lançamento não foi aceito. Mantenha o caixa e tente novamente quando houver conexão.");
+    }
+    const item = {
+      idempotency_key: String(payload.idempotency_key || ""), amount: String(payload.amount || ""),
+      register_id: Number(savedContext.register_id), branch_id: current.branch_id, pos_id: current.pos_id,
+      created_at: new Date().toISOString(), status: "pending", error: null
+    };
+    if (!item.idempotency_key || !item.amount || !await add(item)) {
+      throw new TypeError("Não foi possível confirmar a gravação local de DIVERSOS. O lançamento não foi aceito.");
+    }
+    render();
+    return new Response(JSON.stringify({
+      id: "OFFLINE-" + item.idempotency_key, amount: item.amount, status: "PENDING_SYNC",
+      register_id: item.register_id, created_at: item.created_at
+    }), { status: 201, headers: { "Content-Type": "application/json" } });
   }
 
   async function sync() {
@@ -88,24 +80,21 @@
       if (item.status === "blocked") continue;
       const current = context();
       if (current.branch_id !== item.branch_id || current.pos_id !== item.pos_id) {
-        item.status = "blocked";
-        item.error = "Filial ou PDV diferente do lançamento original.";
-        await update(item);
-        continue;
+        item.status = "blocked"; item.error = "Filial ou PDV diferente do lançamento original.";
+        await update(item); continue;
       }
       try {
         const registerResponse = await nativeFetch("/api/cash-registers/current", { headers: authHeaders() });
         if (!registerResponse.ok) break;
         const register = await registerResponse.json();
-        if (register.status !== "OPEN" || Number(register.id) !== item.register_id) {
+        if (register.status !== "OPEN" || Number(register.id) !== item.register_id ||
+            Number(register.branch_id) !== item.branch_id || Number(register.pos_id) !== item.pos_id) {
           item.status = "blocked";
           item.error = "O caixa original não está aberto. O lançamento foi preservado sem associação a outro caixa.";
-          await update(item);
-          continue;
+          await update(item); continue;
         }
         const response = await nativeFetch("/api/manual-sales", {
-          method: "POST",
-          headers: authHeaders(),
+          method: "POST", headers: authHeaders(),
           body: JSON.stringify({ idempotency_key: item.idempotency_key, amount: item.amount })
         });
         if (response.ok) {
@@ -118,9 +107,7 @@
         const data = await response.json().catch(() => ({}));
         item.error = typeof data.detail === "string" ? data.detail : "Servidor recusou a sincronização (HTTP " + response.status + ").";
         await update(item);
-      } catch {
-        break;
-      }
+      } catch { break; }
     }
     render();
   }
@@ -134,8 +121,8 @@
       panel.classList.toggle("hidden", items.length === 0);
       listNode.innerHTML = items.map(item =>
         "<li>" + new Date(item.created_at).toLocaleString("pt-BR") + " · " +
-        Number(item.amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) +
-        " · " + (item.status === "blocked" ? String(item.error || "Revisão necessária") : "Aguardando sincronização") + "</li>"
+        Number(item.amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " · " +
+        (item.status === "blocked" ? String(item.error || "Revisão necessária") : "Aguardando sincronização") + "</li>"
       ).join("");
       const button = document.querySelector("#diversos-offline-sync");
       if (button) button.disabled = !navigator.onLine || items.length === 0;
@@ -153,39 +140,21 @@
       if (response.ok) {
         const register = await response.clone().json().catch(() => null);
         if (register && register.status === "OPEN" && Number(register.id) > 0) {
-          localStorage.setItem(REGISTER_KEY, JSON.stringify({ register_id: Number(register.id), ...context() }));
+          localStorage.setItem(REGISTER_KEY, JSON.stringify({
+            register_id: Number(register.id), branch_id: Number(register.branch_id), pos_id: Number(register.pos_id)
+          }));
         }
       }
       return response;
     }
-    if (url.includes("/api/manual-sales") && method === "POST" && !navigator.onLine) {
+    if (url.includes("/api/manual-sales") && method === "POST") {
       const payload = JSON.parse(init?.body || "{}");
-      const savedContext = JSON.parse(localStorage.getItem(REGISTER_KEY) || "{}");
-      const current = context();
-      if (!savedContext.register_id || savedContext.branch_id !== current.branch_id || savedContext.pos_id !== current.pos_id) {
-        throw new TypeError("Sem conexão e sem confirmação do caixa original. O lançamento não foi registrado. Mantenha o caixa e tente novamente quando houver conexão.");
+      if (!navigator.onLine) return queue(payload);
+      try { return await nativeFetch(input, init); }
+      catch (error) {
+        if (error instanceof TypeError) return queue(payload);
+        throw error;
       }
-      const item = {
-        idempotency_key: String(payload.idempotency_key || ""),
-        amount: String(payload.amount || ""),
-        register_id: Number(savedContext.register_id),
-        branch_id: current.branch_id,
-        pos_id: current.pos_id,
-        created_at: new Date().toISOString(),
-        status: "pending",
-        error: null
-      };
-      if (!item.idempotency_key || !item.amount || !await add(item)) {
-        throw new TypeError("Não foi possível confirmar a gravação local de DIVERSOS. O lançamento não foi aceito.");
-      }
-      render();
-      return new Response(JSON.stringify({
-        id: "OFFLINE-" + item.idempotency_key,
-        amount: item.amount,
-        status: "PENDING_SYNC",
-        register_id: item.register_id,
-        created_at: item.created_at
-      }), { status: 201, headers: { "Content-Type": "application/json" } });
     }
     return nativeFetch(input, init);
   };
