@@ -697,7 +697,8 @@ def main():
                 assert not page.locator("#stock-form").is_visible()
                 assert not page.locator("#supplier-form").is_visible()
                 assert not page.locator("#purchase-form").is_visible()
-                assert not page.locator("#discount-limit-form").is_visible()                assert not page.locator("#payable-form").is_visible()
+                assert not page.locator("#discount-limit-form").is_visible()
+                assert not page.locator("#payable-form").is_visible()
                 assert not page.locator("#cash-close-reason").is_visible()
                 assert not page.locator('nav button[data-tab="users"]').is_visible()
 
