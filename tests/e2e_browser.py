@@ -238,6 +238,50 @@ def main():
                 assert failed_open_state["firstAttemptFailed"] and failed_open_state["retrySucceeded"] and failed_open_state["attempts"] == 2, (
                     f"A falha de abertura impediu a nova tentativa do IndexedDB: {failed_open_state!r}"
                 )
+                # Se a limpeza da fila legada falhar após a gravação no IndexedDB,
+                # a origem antiga deve permanecer e a próxima leitura deve concluir a migração.
+                cleanup_state = recovery_page.evaluate("""async () => {
+                  const key = "legacy-cleanup-retry-test-001";
+                  const legacy = {
+                    idempotency_key: key,
+                    register_id: 1,
+                    branch_id: 1,
+                    pos_id: 1,
+                    payload: {idempotency_key: key, register_id: 1, items: [], payments: []},
+                    total: 42,
+                    created_at: new Date().toISOString(),
+                    status: "pending",
+                    error: null
+                  };
+                  localStorage.setItem("autogestao_pos_offline_queue_v1", JSON.stringify([legacy]));
+                  const originalRemoveItem = Storage.prototype.removeItem;
+                  Storage.prototype.removeItem = function (name) {
+                    if (name === "autogestao_pos_offline_queue_v1") {
+                      throw new DOMException("Falha simulada de limpeza", "SecurityError");
+                    }
+                    return originalRemoveItem.call(this, name);
+                  };
+                  const first = await window.AutogestaoOfflineStore.list();
+                  const legacyPreserved = localStorage.getItem("autogestao_pos_offline_queue_v1") !== null;
+                  Storage.prototype.removeItem = originalRemoveItem;
+                  const retry = await window.AutogestaoOfflineStore.list();
+                  const migrated = retry.items.find(item => item.idempotency_key === key);
+                  return {
+                    firstAttemptBlocked: first.ok === false,
+                    legacyPreserved,
+                    retrySucceeded: retry.ok === true,
+                    migratedOnce: !!migrated && migrated.total === 42,
+                    legacyRemoved: localStorage.getItem("autogestao_pos_offline_queue_v1") === null
+                  };
+                }""");
+                assert cleanup_state == {
+                    "firstAttemptBlocked": True,
+                    "legacyPreserved": True,
+                    "retrySucceeded": True,
+                    "migratedOnce": True,
+                    "legacyRemoved": True
+                }, f"A falha de limpeza da fila legada não foi recuperada com segurança: {cleanup_state!r}"
+
                 recovery_page.close()
 
                 page = browser.new_page()
