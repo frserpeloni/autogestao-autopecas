@@ -122,3 +122,5 @@
   header .pos-register-badge{display:none}
   .pos-clear-cart{display:none}
 }
+
+.pos-offline-queue{margin:14px 0;padding:14px;border:1px solid #d69b35;border-radius:12px;background:#fff8e8;color:#503600}.pos-offline-queue ul{padding-left:20px;font-size:13px}.pos-offline-queue button{min-height:44px}@media(min-width:721px){.pos-offline-queue{background:#1b2634;color:#f2d8a6;border-color:#80612b}}

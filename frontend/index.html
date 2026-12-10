@@ -135,7 +135,7 @@
             <p id="pos-payment-total" class="hint">Pagamentos informados: R$ 0,00</p>
           </form>
         </section>
-        <p class="hint">Descontos acima do limite exigem autorização. Esta versão não emite documento fiscal.</p><div id="pos-result" class="result"></div>
+        <p class="hint">Descontos acima do limite exigem autorização. Esta versão não emite documento fiscal.</p><div id="pos-result" class="result"></div><section id="pos-offline-queue" class="pos-offline-queue hidden" aria-live="polite"><strong id="pos-offline-count">0 venda(s) aguardando sincronização</strong><ul id="pos-offline-list"></ul><button type="button" id="pos-offline-sync" class="secondary">Sincronizar vendas pendentes</button></section>
         <details class="pos-cash-tools"><summary>Operações do caixa</summary>
           <div class="form-grid"><label>Fundo inicial (R$)<input id="cash-opening-float" type="number" min="0" step="0.01" value="0.00"></label><button type="button" id="cash-open">Abrir caixa</button><button type="button" id="cash-close" class="secondary">Fechar caixa</button><label>Justificativa para fechar caixa de outro funcionário<input id="cash-close-reason" maxlength="500"></label></div>
           <h3>Suprimento e sangria</h3><form id="cash-movement-form" class="form-grid"><label>Tipo<select name="movement_type"><option value="SUPRIMENTO">Suprimento</option><option value="SANGRIA">Sangria</option></select></label><label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Motivo<input name="notes" maxlength="300"></label><button>Registrar movimento</button></form>

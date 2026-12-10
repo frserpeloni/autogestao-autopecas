@@ -3,6 +3,63 @@ const $=s=>document.querySelector(s);
 const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.__autogestaoPermissions.includes(code);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
 async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok){const detail=data.detail;const message=typeof detail==="string"?detail:(detail&&typeof detail==="object"?(detail.message||JSON.stringify(detail)):"Falha na operação ("+r.status+")");throw new Error(message)}return data}
+const POS_OFFLINE_QUEUE_KEY="autogestao_pos_offline_queue_v1";
+function readOfflineSales(){
+ try{const value=JSON.parse(localStorage.getItem(POS_OFFLINE_QUEUE_KEY)||"[]");return Array.isArray(value)?value:[];}catch{return [];}
+}
+function writeOfflineSales(items){
+ try{localStorage.setItem(POS_OFFLINE_QUEUE_KEY,JSON.stringify(items));return true;}catch{return false;}
+}
+function offlineContext(){
+ try{const value=JSON.parse(localStorage.getItem("autogestao_context")||"{}");return {branch_id:Number(value.branch_id),pos_id:Number(value.pos_id)};}catch{return {branch_id:0,pos_id:0};}
+}
+function isNetworkFailure(error){return !navigator.onLine||error instanceof TypeError;}
+function renderOfflineSales(){
+ const items=readOfflineSales(),panel=$("#pos-offline-queue");
+ if(!panel)return;
+ panel.classList.toggle("hidden",items.length===0);
+ $("#pos-offline-count").textContent=items.length+" venda(s) aguardando sincronização";
+ $("#pos-offline-list").innerHTML=items.map(item=>'<li>Venda de '+new Date(item.created_at).toLocaleString("pt-BR")+' · Caixa #'+esc(item.register_id)+' · '+money(item.total)+' · '+esc(item.status==="blocked"?(item.error||"Revisão necessária"):"Pendente")+'</li>').join("");
+ $("#pos-offline-sync").disabled=!navigator.onLine||items.length===0;
+}
+async function queueOfflineSale(body,total){
+ const context=offlineContext();
+ if(!context.branch_id||!context.pos_id)return false;
+ const items=readOfflineSales();
+ if(items.some(item=>item.idempotency_key===body.idempotency_key))return true;
+ items.push({idempotency_key:body.idempotency_key,register_id:body.register_id,branch_id:context.branch_id,pos_id:context.pos_id,payload:body,total,created_at:new Date().toISOString(),status:"pending",error:null});
+ if(!writeOfflineSales(items))return false;
+ renderOfflineSales();return true;
+}
+async function syncOfflineSales(){
+ if(!navigator.onLine){notice("Sem conexão. As vendas continuam guardadas neste dispositivo.",true);return;}
+ const currentContext=offlineContext(),items=readOfflineSales();
+ if(!items.length){renderOfflineSales();return;}
+ for(const item of items){
+  if(item.status==="blocked")continue;
+  if(item.branch_id!==currentContext.branch_id||item.pos_id!==currentContext.pos_id){
+   item.status="blocked";item.error="Filial ou PDV diferente do registro original.";writeOfflineSales(items);continue;
+  }
+  if(item.register_id!==state.registerId||!state.registerId){
+   item.status="blocked";item.error="O caixa original não está aberto neste dispositivo.";writeOfflineSales(items);continue;
+  }
+  item.status="syncing";item.error=null;writeOfflineSales(items);renderOfflineSales();
+  try{
+   const sale=await api("/api/sales",{method:"POST",body:JSON.stringify(item.payload)});
+   writeOfflineSales(items.filter(entry=>entry.idempotency_key!==item.idempotency_key));
+   $("#pos-result").textContent="Venda #"+sale.id+" sincronizada. Total: "+money(sale.total)+".";
+  }catch(error){
+   item.status="blocked";item.error=error.message||"Falha ao sincronizar.";writeOfflineSales(items);
+   if(isNetworkFailure(error)){notice("Conexão interrompida. A venda permanece pendente.",true);break;}
+  }
+  renderOfflineSales();
+ }
+ renderOfflineSales();
+}
+$("#pos-offline-sync")?.addEventListener("click",syncOfflineSales);
+window.addEventListener("online",renderOfflineSales);
+window.addEventListener("offline",renderOfflineSales);
+
 function showApp(on){$("#login-panel").classList.toggle("hidden",on);$("#app-panel").classList.toggle("hidden",!on);$("#logout").classList.toggle("hidden",!on)}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
 function fillSelect(id,items,label){$(id).innerHTML=items.map(x=>'<option value="'+x.id+'">'+label(x)+'</option>').join("")}
@@ -313,7 +370,20 @@ $("#pos-payment-form").addEventListener("submit",async e=>{
   }
   state.lastSale=sale;state.posSaleIdempotencyKey=null;$("#pos-result").textContent="Venda #"+sale.id+" registrada. Total: "+money(sale.total)+". Operador: "+sale.operator+".";
   state.posCart=[];renderPosCart();$("#pos-payment-stage").classList.remove("payment-active");$("#pos-start-payment").classList.remove("hidden");e.target.reset();document.querySelectorAll("#pos-payment-rows .pos-payment-row").forEach((row,index)=>{if(index>0)row.remove();});updatePaymentTotal();await refreshCashRegister();await loadProducts();notice("Venda registrada e estoque atualizado.");
- }catch(err){notice(err.message,true)}
+ }catch(err){
+  if(isNetworkFailure(err)&&!body.discount_authorizer_username){
+   const saved=await queueOfflineSale(body,total);
+   if(saved){
+    state.posCart=[];state.posSaleIdempotencyKey=null;renderPosCart();
+    $("#pos-payment-stage").classList.remove("payment-active");$("#pos-start-payment").classList.remove("hidden");
+    notice("Venda salva neste dispositivo. Aguardando sincronização.",true);
+    return;
+   }
+   notice("Sem conexão e sem espaço para guardar a venda. Mantenha esta tela aberta e tente novamente.",true);
+   return;
+  }
+  notice(err.message,true);
+ }
 });
 
 function updatePaymentTotal(){
