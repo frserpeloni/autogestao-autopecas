@@ -2,7 +2,7 @@ name: Autogestao CI
 
 on:
   push:
-    branches: [develop, feature/frontend-operational-context-20261205, feature/operational-records-scope-20261205, feature/partial-purchase-receipts-20261205, feature/cash-close-authorization-20261205, feature/permission-enforcement-finance-purchases-20261205, feature/permission-enforcement-catalog-stock-sales-20261205, feature/permission-aware-ui-20261205, feature/owner-permission-management-ui-20261205, fix/revoke-sessions-on-context-change-logout-20261207, fix/e2e-server-log-deadlock-20261207, fix/pdv-homologation-bootstrap-20261208, feat/mobile-pdv-simplified-20261208, feat/pdv-indexeddb-offline-queue-20261210, fix/indexeddb-recovery-safety-20261210, feat/pdv-diversos-reconciliation-ui-20261210]
+    branches: [develop, feature/frontend-operational-context-20261205, feature/operational-records-scope-20261205, feature/partial-purchase-receipts-20261205, feature/cash-close-authorization-20261205, feature/permission-enforcement-finance-purchases-20261205, feature/permission-enforcement-catalog-stock-sales-20261205, feature/permission-aware-ui-20261205, feature/owner-permission-management-ui-20261205, fix/revoke-sessions-on-context-change-logout-20261207, fix/e2e-server-log-deadlock-20261207, fix/pdv-homologation-bootstrap-20261208, feat/mobile-pdv-simplified-20261208, feat/pdv-indexeddb-offline-queue-20261210, fix/indexeddb-recovery-safety-20261210, feat/pdv-diversos-reconciliation-ui-20261210, feat/diversos-offline-queue-20261210]
   pull_request:
     branches: [develop, feature/authorization-foundation-20261205, feature/company-branch-pos-context-20261205-v2, feature/operational-context-session-20261205, feature/permission-aware-ui-20261205, feature/owner-permission-management-ui-20261205, fix/owner-permissions-sync-20261207, fix/permission-data-context-sync-v2-20261207, feat/mobile-pdv-simplified-20261208, feat/pdv-indexeddb-offline-queue-20261210, fix/indexeddb-recovery-safety-20261210, feat/pdv-diversos-reconciliation-ui-20261210]
   workflow_dispatch:
@@ -56,6 +56,7 @@ jobs:
         shell: pwsh
         run: |
           node --check frontend/offline-store.js
+          node --check frontend/diversos-offline.js
           node --check frontend/app.js
           node --check frontend/context.js
       - name: Compile Python sources
