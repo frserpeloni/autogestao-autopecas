@@ -2,9 +2,9 @@ name: Autogestao CI
 
 on:
   push:
-    branches: [develop, feature/frontend-operational-context-20261205, feature/operational-records-scope-20261205, feature/partial-purchase-receipts-20261205, feature/cash-close-authorization-20261205, feature/permission-enforcement-finance-purchases-20261205, feature/permission-enforcement-catalog-stock-sales-20261205, feature/permission-aware-ui-20261205, feature/owner-permission-management-ui-20261205, fix/revoke-sessions-on-context-change-logout-20261207, fix/e2e-server-log-deadlock-20261207, fix/pdv-homologation-bootstrap-20261208, feat/mobile-pdv-simplified-20261208, feat/pdv-indexeddb-offline-queue-20261210, fix/indexeddb-recovery-safety-20261210]
+    branches: [develop, feature/frontend-operational-context-20261205, feature/operational-records-scope-20261205, feature/partial-purchase-receipts-20261205, feature/cash-close-authorization-20261205, feature/permission-enforcement-finance-purchases-20261205, feature/permission-enforcement-catalog-stock-sales-20261205, feature/permission-aware-ui-20261205, feature/owner-permission-management-ui-20261205, fix/revoke-sessions-on-context-change-logout-20261207, fix/e2e-server-log-deadlock-20261207, fix/pdv-homologation-bootstrap-20261208, feat/mobile-pdv-simplified-20261208, feat/pdv-indexeddb-offline-queue-20261210, fix/indexeddb-recovery-safety-20261210, test/offline-queue-duplicate-migration-20261210]
   pull_request:
-    branches: [develop, feature/authorization-foundation-20261205, feature/company-branch-pos-context-20261205-v2, feature/operational-context-session-20261205, feature/permission-aware-ui-20261205, feature/owner-permission-management-ui-20261205, fix/owner-permissions-sync-20261207, fix/permission-data-context-sync-v2-20261207, feat/mobile-pdv-simplified-20261208, feat/pdv-indexeddb-offline-queue-20261210]
+    branches: [develop, feature/authorization-foundation-20261205, feature/company-branch-pos-context-20261205-v2, feature/operational-context-session-20261205, feature/permission-aware-ui-20261205, feature/owner-permission-management-ui-20261205, fix/owner-permissions-sync-20261207, fix/permission-data-context-sync-v2-20261207, feat/mobile-pdv-simplified-20261208, feat/pdv-indexeddb-offline-queue-20261210, fix/indexeddb-recovery-safety-20261210]
   workflow_dispatch:
 
 permissions:
@@ -50,8 +50,8 @@ jobs:
         shell: pwsh
         run: |
           python -m venv .venv
-          .\\.venv\\Scripts\\python.exe -m pip install --upgrade pip
-          .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
       - name: Validate frontend JavaScript
         shell: pwsh
         run: |
@@ -61,31 +61,31 @@ jobs:
       - name: Compile Python sources
         shell: pwsh
         run: |
-          .\\.venv\\Scripts\\python.exe -m compileall -q backend agents tests scripts
+          .\.venv\Scripts\python.exe -m compileall -q backend agents tests scripts
       - name: Run automated tests
         shell: pwsh
         env:
           AUTOGESTAO_ENV: test
           AUTOGESTAO_AUTH_SECRET: ci-test-secret-not-for-production
         run: |
-          .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -v
+          .\.venv\Scripts\python.exe -m unittest discover -s tests -v
       - name: Validate Alembic migration history
         shell: pwsh
         run: |
-          .\\.venv\\Scripts\\python.exe -m alembic history
+          .\.venv\Scripts\python.exe -m alembic history
       - name: Apply Alembic migrations to a clean database
         shell: pwsh
         run: |
           $databasePath = Join-Path $env:RUNNER_TEMP "autogestao-migration-ci.sqlite3"
-          $databaseUri = "sqlite:///" + $databasePath.Replace("\\\\", "/")
+          $databaseUri = "sqlite:///" + $databasePath.Replace("\\", "/")
           $env:AUTOGESTAO_DATABASE_URL = $databaseUri
-          .\\.venv\\Scripts\\python.exe -m alembic upgrade head
-          .\\.venv\\Scripts\\python.exe -m alembic current
+          .\.venv\Scripts\python.exe -m alembic upgrade head
+          .\.venv\Scripts\python.exe -m alembic current
       - name: Build Windows homologation ZIP
         if: matrix.python-version == '3.11' && github.event_name != 'pull_request'
         shell: pwsh
         run: |
-          .\\scripts\\package_windows.ps1
+          .\scripts\package_windows.ps1
           if (-not (Test-Path "dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip")) {
             throw "O pacote ZIP não foi gerado."
           }
@@ -94,9 +94,9 @@ jobs:
           )
           try {
             $names = $archive.Entries.FullName
-            $normalizedNames = $names | ForEach-Object { $_ -replace '\\\\', '/' }
+            $normalizedNames = $names | ForEach-Object { $_ -replace '\\', '/' }
             $blocked = $normalizedNames | Where-Object {
-              $_ -match '(^|/)(\\.git|\\.venv|data|node_modules|__pycache__|\\.pytest_cache|\\.mypy_cache)(/|$)'
+              $_ -match '(^|/)(\.git|\.venv|data|node_modules|__pycache__|\.pytest_cache|\.mypy_cache)(/|$)'
             }
             if ($blocked) {
               throw "O pacote contém caminhos proibidos: $($blocked -join ', ')"
