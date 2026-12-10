@@ -286,7 +286,7 @@ def main():
                 page.evaluate("localStorage.removeItem('autogestao_context')")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
-                page.get_by_label("Usuário").fill("admin")
+                page.locator("#login-form input[name='username']").fill("admin")
                 page.get_by_label("Senha").fill("E2E-Password-2026!")
                 page.get_by_role("button", name="Entrar").click()
                 page.locator("#context-panel").wait_for(state="visible")
@@ -347,8 +347,7 @@ def main():
                 page.get_by_role("button", name="Confirmar quantidades recebidas").click()
                 page.get_by_text("Recebimento parcial da compra E2E-PED-001 registrado.").wait_for()
                 page.get_by_role("button", name="Receber saldo").click()
-                page.locator("#purchase-receive-items .purchase-receive-quantity").wait_for()
-                page.get_by_role("button", name="Confirmar quantidades recebidas").click()
+                page.locator("#purchase-receive-items .purchase-receive-quantity").wait_for()                page.get_by_role("button", name="Confirmar quantidades recebidas").click()
                 page.get_by_text("Compra E2E-PED-001 totalmente recebida.").wait_for()
                 page.get_by_role("cell", name="Recebida").wait_for()
 
@@ -697,8 +696,7 @@ def main():
                 assert not page.locator("#stock-form").is_visible()
                 assert not page.locator("#supplier-form").is_visible()
                 assert not page.locator("#purchase-form").is_visible()
-                assert not page.locator("#discount-limit-form").is_visible()
-                assert not page.locator("#payable-form").is_visible()
+                assert not page.locator("#discount-limit-form").is_visible()                assert not page.locator("#payable-form").is_visible()
                 assert not page.locator("#cash-close-reason").is_visible()
                 assert not page.locator('nav button[data-tab="users"]').is_visible()
 
@@ -763,7 +761,7 @@ def main():
                 mobile_page.on("pageerror", lambda error: mobile_errors.append(str(error)))
                 mobile_page.goto(BASE_URL, wait_until="networkidle")
                 mobile_page.get_by_label("Empresa / Código").fill("tiger")
-                mobile_page.get_by_label("Usuário").fill("admin")
+                mobile_page.locator("#login-form input[name='username']").fill("admin")
                 mobile_page.get_by_label("Senha").fill("E2E-Password-2026!")
                 mobile_page.get_by_role("button", name="Entrar").click()
                 mobile_page.locator("#context-panel").wait_for(state="visible")
