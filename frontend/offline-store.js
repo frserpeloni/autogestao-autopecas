@@ -37,6 +37,12 @@
         };
         request.onsuccess = () => {
           const database = request.result;
+          // Uma abertura bloqueada pode disparar onsuccess tardiamente.
+          // Se a promessa já foi invalidada, fecha a conexão órfã e não a publica.
+          if (databasePromise !== pending) {
+            database.close();
+            return;
+          }
           database.onversionchange = () => {
             database.close();
             if (databasePromise === pending) databasePromise = null;
