@@ -41,6 +41,8 @@
   const update = item => transact("readwrite", (store, set) => { store.put(item); set(true); });
   const remove = key => transact("readwrite", (store, set) => { store.delete(key); set(true); });
 
+  window.SermaxDiversosOfflineStore = { list };
+
   function context() {
     try {
       const value = JSON.parse(localStorage.getItem(CONTEXT_KEY) || "{}");
