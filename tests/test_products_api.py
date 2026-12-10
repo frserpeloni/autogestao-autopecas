@@ -1,6 +1,6 @@
 import os
 from decimal import Decimal
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,6 +40,12 @@ class ProductApiTests(unittest.TestCase):
             if response.status_code != 200:
                 raise AssertionError(response.text)
             cls.tokens[company] = {"Authorization":"Bearer " + response.json()["access_token"]}
+        owner_login = cls.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "owner-fixture", "password": "owner-fixture-pass"
+        })
+        if owner_login.status_code != 200:
+            raise AssertionError(owner_login.text)
+        cls.tokens["owner"] = {"Authorization": "Bearer " + owner_login.json()["access_token"]}
 
     @classmethod
     def tearDownClass(cls):
@@ -400,6 +406,7 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(incoming.status_code, 201, incoming.text)
         payload = {
             "idempotency_key":"teste-venda-pdv-0001",
+            "register_id":opened.json()["id"],
             "items":[{"product_id":product_id,"quantity":"2.000","discount":"0.00"}],
             "payments":[{"method":"DINHEIRO","amount":"20.00"}]
         }
@@ -410,13 +417,36 @@ class ProductApiTests(unittest.TestCase):
         duplicate = self.client.post("/api/sales", headers=headers, json=payload)
         self.assertEqual(duplicate.status_code, 201, duplicate.text)
         self.assertEqual(duplicate.json()["id"], sale.json()["id"])
+        mismatched_register_retry = self.client.post("/api/sales", headers=headers, json={
+            **payload,
+            "register_id": opened.json()["id"] + 999,
+        })
+        self.assertEqual(mismatched_register_retry.status_code, 409, mismatched_register_retry.text)
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "3.000")
         closed = self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
         self.assertEqual(closed.status_code, 200, closed.text)
+        stale_register_sale = self.client.post("/api/sales", headers=headers, json={
+            "idempotency_key":"teste-venda-caixa-fechado-001",
+            "register_id":opened.json()["id"],
+            "items":[{"product_id":product_id,"quantity":"1.000","discount":"0.00"}],
+            "payments":[{"method":"DINHEIRO","amount":"10.00"}]
+        })
+        self.assertEqual(stale_register_sale.status_code, 409, stale_register_sale.text)
+
+    def _close_open_cash_register(self, headers):
+        current = self.client.get("/api/cash-registers/current", headers=headers)
+        self.assertEqual(current.status_code, 200, current.text)
+        if current.json().get("status") == "OPEN":
+            closed = self.client.post(
+                f"/api/cash-registers/{current.json()['id']}/close",
+                headers=headers,
+            )
+            self.assertEqual(closed.status_code, 200, closed.text)
 
     def test_split_payment_is_reported_by_method_at_cash_close(self):
         headers = self.tokens["empresa-a"]
+        self._close_open_cash_register(headers)
         opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"30.00"})
         self.assertEqual(opened.status_code, 201, opened.text)
         product = self.client.post("/api/products", headers=headers, json={
@@ -469,6 +499,7 @@ class ProductApiTests(unittest.TestCase):
 
     def test_sales_history_filters_dates_and_isolates_company(self):
         headers = self.tokens["empresa-a"]
+        self._close_open_cash_register(headers)
         opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
         self.assertEqual(opened.status_code, 201, opened.text)
         product = self.client.post("/api/products", headers=headers, json={
@@ -491,7 +522,8 @@ class ProductApiTests(unittest.TestCase):
         match = next(item for item in listed.json() if item["id"] == sale.json()["id"])
         self.assertEqual(match["payments"][0]["method"], "PIX")
         self.assertEqual(match["items"][0]["sku"], "HIST-001")
-        created_day = match["created_at"][:10]
+        created_at = datetime.fromisoformat(match["created_at"].replace("Z", "+00:00"))
+        created_day = created_at.astimezone(timezone(timedelta(hours=-3))).date().isoformat()
         filtered = self.client.get(f"/api/sales?date_from={created_day}&date_to={created_day}", headers=headers)
         self.assertEqual(filtered.status_code, 200, filtered.text)
         self.assertTrue(any(item["id"] == sale.json()["id"] for item in filtered.json()))
@@ -1421,5 +1453,129 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(denied.status_code, 403)
 
 
+
+    def test_csv_preview_import_and_initial_stock(self):
+        csv_content = (
+            "sku;descricao;codigo_barras;preco_venda;saldo_inicial;custo_unitario;marca;unidade\n"
+            "OLEO-CSV-001;Óleo 15W40 1L;789000000001;29,90;10;18,50;Havoline;UN\n"
+            "FILTRO-CSV-001;Filtro de óleo;789000000002;15,00;4;8,25;Tecfil;UN\n"
+        )
+        headers = self.tokens["owner"]
+        preview = self.client.post("/api/products/import-preview", headers=headers, json={"csv_content": csv_content})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()["valid_rows"], 2)
+        self.assertEqual(preview.json()["error_count"], 0)
+        imported = self.client.post("/api/products/import", headers=headers, json={"csv_content": csv_content})
+        self.assertEqual(imported.status_code, 201, imported.text)
+        self.assertEqual(imported.json()["created_count"], 2)
+        self.assertEqual(imported.json()["initial_stock_movements"], 2)
+        products = self.client.get("/api/products", headers=headers).json()
+        oil = next(item for item in products if item["sku"] == "OLEO-CSV-001")
+        stock = self.client.get(f"/api/products/{oil['id']}/stock", headers=headers)
+        self.assertEqual(stock.status_code, 200, stock.text)
+        self.assertEqual(stock.json()["quantity"], "10.000")
+
+    def test_csv_duplicate_sku_rejects_entire_batch(self):
+        headers = self.tokens["owner"]
+        csv_content = (
+            "sku;description;sale_price\n"
+            "DUP-CSV-001;Produto A;10,00\n"
+            "DUP-CSV-001;Produto B;20,00\n"
+        )
+        preview = self.client.post("/api/products/import-preview", headers=headers, json={"csv_content": csv_content})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()["error_count"], 1)
+        rejected = self.client.post("/api/products/import", headers=headers, json={"csv_content": csv_content})
+        self.assertEqual(rejected.status_code, 422)
+        products = self.client.get("/api/products", headers=headers).json()
+        self.assertFalse(any(item["sku"] == "DUP-CSV-001" for item in products))
+
+    def test_csv_import_requires_explicit_permission(self):
+        csv_content = "sku,description,sale_price\nDENIED-CSV-001,Produto,10.00\n"
+        response = self.client.post(
+            "/api/products/import-preview", headers=self.tokens["empresa-a"], json={"csv_content": csv_content}
+        )
+        self.assertEqual(response.status_code, 403)
+
+
+
+    def test_manual_sale_stays_pending_without_stock_movement_then_reconciles_once(self):
+        headers = self.tokens["owner"]
+        opened = self.client.get("/api/cash-registers/current", headers=headers)
+        self.assertEqual(opened.status_code, 200, opened.text)
+        if opened.json().get("status") == "CLOSED":
+            opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
+            self.assertEqual(opened.status_code, 201, opened.text)
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"DIVERSOS-TEST-01", "description":"Produto conciliado", "sale_price":"10.00"
+        })
+        product_id = product.json()["id"]
+        self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"IN", "quantity":"5.000", "unit_cost":"4.0000"
+        })
+        entry = self.client.post("/api/manual-sales", headers=headers, json={
+            "idempotency_key":"diversos-teste-idem-001", "amount":"20.00"
+        })
+        self.assertEqual(entry.status_code, 201, entry.text)
+        self.assertEqual(entry.json()["status"], "PENDING_IDENTIFICATION")
+        duplicate = self.client.post("/api/manual-sales", headers=headers, json={
+            "idempotency_key":"diversos-teste-idem-001", "amount":"20.00"
+        })
+        self.assertEqual(duplicate.status_code, 201, duplicate.text)
+        self.assertEqual(duplicate.json()["id"], entry.json()["id"])
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "5.000")
+        reconciled = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile",
+            headers=headers, json={
+                "items":[
+                    {"product_id":product_id,"quantity":"1.000"},
+                    {"product_id":product_id,"quantity":"1.000"}
+                ],
+                "reason":"Identificação conferida no papel."
+            })
+        self.assertEqual(reconciled.status_code, 200, reconciled.text)
+        self.assertEqual(reconciled.json()["status"], "RECONCILED")
+        self.assertEqual(len(reconciled.json()["identified_items"]), 1)
+        self.assertEqual(reconciled.json()["identified_items"][0]["quantity"], "2.000")
+        stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
+        self.assertEqual(stock.json()["quantity"], "3.000")
+        repeated = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile",
+            headers=headers, json={
+                "items":[{"product_id":product_id,"quantity":"2.000"}],
+                "reason":"Tentativa repetida."
+            })
+        self.assertEqual(repeated.status_code, 409)
+        self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
+
+    def test_manual_sale_discrepancy_requires_owner_approval(self):
+        headers = self.tokens["owner"]
+        opened = self.client.get("/api/cash-registers/current", headers=headers)
+        self.assertEqual(opened.status_code, 200, opened.text)
+        if opened.json().get("status") == "CLOSED":
+            opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
+            self.assertEqual(opened.status_code, 201, opened.text)
+        product = self.client.post("/api/products", headers=headers, json={
+            "sku":"DIVERSOS-DIFF-01", "description":"Produto diferença", "sale_price":"12.00"
+        })
+        product_id = product.json()["id"]
+        incoming = self.client.post(f"/api/products/{product_id}/inventory/movements", headers=headers, json={
+            "direction":"IN", "quantity":"1.000", "unit_cost":"5.0000"
+        })
+        self.assertEqual(incoming.status_code, 201, incoming.text)
+        entry = self.client.post("/api/manual-sales", headers=headers, json={
+            "idempotency_key":"diversos-diferenca-001", "amount":"10.00"
+        })
+        payload = {"items":[{"product_id":product_id,"quantity":"1.000"}],"reason":"Diferença identificada."}
+        denied = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile", headers=headers, json=payload)
+        self.assertEqual(denied.status_code, 403)
+        payload.update({"owner_username":"owner-fixture","owner_password":"owner-fixture-pass"})
+        approved = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile", headers=headers, json=payload)
+        self.assertEqual(approved.status_code, 200, approved.text)
+        self.client.post(f"/api/cash-registers/{opened.json()['id']}/close", headers=headers)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+

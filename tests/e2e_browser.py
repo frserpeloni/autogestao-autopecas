@@ -149,9 +149,11 @@ def main():
             "AUTOGESTAO_BOOTSTRAP_PASSWORD": "E2E-Password-2026!",
         })
         python = os.environ.get("PYTHON", "python")
+        bootstrap_env = env.copy()
+        bootstrap_env.pop("PYTHONPATH", None)
         subprocess.run(
             [python, "scripts/bootstrap_admin.py"],
-            cwd=ROOT, env=env, check=True,
+            cwd=ROOT, env=bootstrap_env, check=True,
         )
         seed_operational_context(python, env)
         server_log_path = Path(temp_dir) / "server.log"
@@ -201,6 +203,15 @@ def main():
                     "url": request.url, "timing": request.timing
                 }) if "/api/cash-registers/" in request.url else None)
                 page.goto(BASE_URL, wait_until="networkidle")
+
+                # JSON corrompido no contexto salvo não pode derrubar a inicialização.
+                page.evaluate("localStorage.setItem('autogestao_context', '{json-invalido')")
+                page.reload(wait_until="networkidle")
+                assert not page_errors, (
+                    "Contexto salvo inválido provocou erro JavaScript: "
+                    f"{page_errors!r}"
+                )
+                page.evaluate("localStorage.removeItem('autogestao_context')")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
                 page.get_by_label("Usuário").fill("admin")
@@ -278,22 +289,136 @@ def main():
                 page.get_by_role("cell", name="Recebida").wait_for()
 
                 page.get_by_role("button", name="Frente de caixa").click()
+                page.locator(".pos-cash-tools summary").click()
                 page.locator("#cash-opening-float").fill("100.00")
-                page.get_by_role("button", name="Abrir caixa").click()
+                page.get_by_role("button", name="Abrir caixa", exact=True).click()
                 page.get_by_text("Caixa aberto.").wait_for()
                 page.locator("#pos-product-search").fill("E2E-PROD-001")
                 page.locator("#pos-add-form button").click()
                 page.get_by_text("Produto adicionado ao carrinho.").wait_for()
+
+                # A troca de filial/PDV com itens no carrinho deve ser bloqueada.
+                context_change_requests = []
+                page.on("request", lambda request: context_change_requests.append(request)
+                        if request.url.endswith("/api/auth/context") and request.method == "POST"
+                        else None)
+                page.get_by_role("button", name="Trocar filial / PDV").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="02 · Filial 2")
+                page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                page.get_by_text("Há itens no carrinho do PDV atual.", exact=False).wait_for()
+                assert len(context_change_requests) == 0, (
+                    "A troca de contexto não deveria enviar POST com venda em andamento."
+                )
+                assert "Produto E2E" in page.locator("#pos-cart").inner_text(), (
+                    "O carrinho deve ser preservado após bloquear a troca de PDV."
+                )
+                # Retorna ao mesmo contexto para prosseguir com a venda.
+                page.locator("#context-branch").select_option(label="01 · Matriz")
+                page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                page.get_by_text("Contexto operacional selecionado.").wait_for()
                 page.locator("#pos-payment-form [name='amount']").wait_for()
-                page.locator("#pos-payment-rows .pos-payment-row [name='amount']").fill("10.00")
-                page.get_by_role("button", name="Adicionar forma de pagamento").click()
-                second_payment = page.locator("#pos-payment-rows .pos-payment-row").nth(1)
+                # Divide o total exibido em duas formas de pagamento, sem assumir
+                # preço ou quantidade fixos no cenário de homologação.
+                import re
+                from decimal import Decimal, ROUND_HALF_UP
+                total_text = page.locator("#pos-total").inner_text()
+                total_match = re.search(r"R\$\s*([\d.]+,\d{2})", total_text)
+                assert total_match, f"Total da venda não identificado: {total_text!r}"
+                sale_total = Decimal(total_match.group(1).replace(".", "").replace(",", "."))
+                first_amount = (sale_total / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                second_amount = sale_total - first_amount
+                page.get_by_role("button", name="Adicionar outra forma").click()
+                payment_rows = page.locator("#pos-payment-rows .pos-payment-row")
+                assert payment_rows.count() == 2, "O PDV deve exibir duas linhas de pagamento."
+                first_payment = payment_rows.nth(0)
+                second_payment = payment_rows.nth(1)
+                first_payment.locator("[name='amount']").fill(f"{first_amount:.2f}")
                 second_payment.locator("[name='method']").select_option("CARTAO")
-                second_payment.locator("[name='amount']").fill("10.00")
+                second_payment.locator("[name='amount']").fill(f"{second_amount:.2f}")
                 second_payment.locator("[name='machine']").fill("Maquininha E2E")
-                page.get_by_role("button", name="Finalizar venda").click()
-                page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
-                page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
+                entered_amounts = [
+                    Decimal(row.locator("[name='amount']").input_value())
+                    for row in [first_payment, second_payment]
+                ]
+                entered_total = sum(entered_amounts, Decimal("0.00"))
+                assert entered_total == sale_total, (
+                    "Valores do pagamento não correspondem ao total exibido: "
+                    f"total={sale_total}; pagamentos={entered_amounts}; soma={entered_total}"
+                )
+                # Simula perda da resposta depois de o servidor confirmar a venda.
+                # A segunda tentativa precisa reutilizar a chave de idempotência e
+                # retornar a venda existente sem baixar o estoque novamente.
+                sale_attempts = {"count": 0}
+                sale_events = []
+
+                def capture_sale_request(request):
+                    if request.url.endswith("/api/sales"):
+                        sale_events.append({
+                            "event": "request",
+                            "method": request.method,
+                            "post_data": request.post_data,
+                        })
+
+                def capture_sale_response(response):
+                    if response.url.endswith("/api/sales"):
+                        sale_events.append({
+                            "event": "response",
+                            "status": response.status,
+                            "body": response.text(),
+                        })
+
+                page.on("request", capture_sale_request)
+                page.on("response", capture_sale_response)
+
+                def lose_first_sale_response(route):
+                    sale_attempts["count"] += 1
+                    if sale_attempts["count"] == 1:
+                        fetched = route.fetch()
+                        sale_events.append({
+                            "event": "simulated_lost_response",
+                            "status": fetched.status,
+                            "body": fetched.text(),
+                        })
+                        # O servidor confirmou a venda, mas o gateway devolve erro
+                        # HTTP ao navegador. Assim o carrinho permanece e a segunda
+                        # tentativa reutiliza a mesma chave de idempotência.
+                        route.fulfill(
+                            status=502,
+                            content_type="application/json",
+                            body='{"detail":"Resposta temporariamente indisponível."}',
+                        )
+                    else:
+                        route.continue_()
+
+                page.route("**/api/sales", lose_first_sale_response)
+                page.get_by_role("button", name="Confirmar pagamento").click()
+                page.wait_for_function(
+                    "() => document.querySelector('#notice')?.classList.contains('error')"
+                )
+                page.get_by_role("button", name="Confirmar pagamento").click()
+                try:
+                    page.get_by_text("Venda registrada e estoque atualizado.").wait_for(timeout=15000)
+                    page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for(timeout=15000)
+                except Exception as error:
+                    notice_error = page.locator("#notice").inner_text()
+                    result_text = page.locator("#pos-result").inner_text()
+                    server_log.flush()
+                    server_output = server_log_path.read_text(encoding="utf-8", errors="replace")
+                    raise AssertionError(
+                        "Falha na repetição idempotente da venda. "
+                        f"tentativas={sale_attempts['count']}; aviso={notice_error!r}; "
+                        f"resultado={result_text!r}; eventos_venda={sale_events!r}; "
+                        f"eventos_api={api_events!r}; erros_javascript={page_errors!r}; "
+                        f"log_servidor={server_output[-12000:]!r}"
+                    ) from error
+                page.unroute("**/api/sales", lose_first_sale_response)
+                assert sale_attempts["count"] == 2, (
+                    "A venda deveria ter sido enviada novamente após a resposta perdida."
+                )
+
                 page.get_by_role("button", name="Estoque").click()
                 page.get_by_text("Saldo: 11.000 UN").wait_for()
                 page.get_by_role("button", name="Frente de caixa").click()
@@ -412,6 +537,7 @@ def main():
                     };
                 }""")
                 page.get_by_role("button", name="Sair").click()
+                page.locator("#login-panel").wait_for(state="visible", timeout=10000)
                 try:
                     page.locator("#login-panel").wait_for(state="visible", timeout=2000)
                 except Exception as error:
@@ -559,6 +685,221 @@ def main():
                 page.locator("#permission-reason").fill("Revogação após encerramento da tarefa")
                 page.get_by_role("button", name="Revogar").click()
                 page.get_by_text("Permissão revogada. As sessões anteriores do funcionário foram invalidadas.").wait_for()
+                # Homologação da experiência de venda em tela Android.
+                mobile_page = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+                mobile_errors = []
+                mobile_page.on("pageerror", lambda error: mobile_errors.append(str(error)))
+                mobile_page.goto(BASE_URL, wait_until="networkidle")
+                mobile_page.get_by_label("Empresa / Código").fill("tiger")
+                mobile_page.get_by_label("Usuário").fill("admin")
+                mobile_page.get_by_label("Senha").fill("E2E-Password-2026!")
+                mobile_page.get_by_role("button", name="Entrar").click()
+                mobile_page.locator("#context-panel").wait_for(state="visible")
+                mobile_page.locator("#context-branch").select_option(label="01 · Matriz")
+                mobile_page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
+                mobile_page.get_by_role("button", name="Entrar no PDV").click()
+                mobile_page.locator("#tab-pos").wait_for(state="visible")
+                assert mobile_page.locator(".pos-bottom-nav").is_visible()
+                assert not mobile_page.locator('#app-panel>nav button[data-tab="products"]').is_visible()
+                mobile_page.locator('.pos-bottom-nav button[data-pos-nav="menu"]').click()
+                assert mobile_page.locator('#app-panel>nav button[data-tab="products"]').is_visible()
+                mobile_page.locator('#app-panel>nav button[data-tab="pos"]').click()
+                assert mobile_page.get_by_role("heading", name="Frente de Caixa").is_visible()
+                assert not mobile_page.locator(".pos-cash-tools").evaluate("(node) => node.open")
+                mobile_page.get_by_role("button", name="Abrir caixa para iniciar as vendas").wait_for(state="visible")
+                mobile_page.get_by_role("button", name="Abrir caixa para iniciar as vendas").click()
+                mobile_page.get_by_text("Caixa aberto. Inicie o atendimento.").wait_for()
+                mobile_page.locator("#cash-open-primary").wait_for(state="hidden")
+                mobile_page.locator("#pos-product-search").fill("Produto E2E")
+                mobile_page.locator("#pos-add-form button").click()
+                mobile_page.get_by_text("Produto adicionado ao carrinho.").wait_for()
+                assert mobile_page.locator("#pos-product-search").evaluate("(node) => document.activeElement === node")
+                assert "Produto E2E" in mobile_page.locator("#pos-cart").inner_text()
+                # Concluir a venda no próprio viewport Android e validar a baixa de estoque.
+                mobile_page.get_by_role("button", name="FINALIZAR VENDA").click()
+                mobile_payment = mobile_page.locator("#pos-payment-rows .pos-payment-row").first
+                mobile_payment.locator("[name=method]").select_option("PIX")
+                mobile_payment.locator("[name=amount]").fill("20.00")
+                mobile_page.get_by_role("button", name="Confirmar pagamento").click()
+                mobile_page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
+                mobile_page.get_by_text("Venda #2 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
+
+                # O atalho de recibo deve imprimir a venda recém-registrada no viewport Android.
+                with mobile_page.expect_popup() as receipt_popup_info:
+                    mobile_page.locator(".pos-bottom-nav [data-pos-nav='receipt']").click()
+                receipt_popup = receipt_popup_info.value
+                receipt_popup.wait_for_load_state("load")
+                receipt_text = receipt_popup.locator("body").inner_text()
+                # Intl.NumberFormat pode inserir espaço inseparável entre R$ e o valor.
+                normalized_receipt_text = receipt_text.replace("\u00a0", " ")
+                assert "COMPROVANTE NÃO FISCAL" in normalized_receipt_text
+                assert "Venda #2" in normalized_receipt_text
+                assert "E2E-PROD-001 · Produto E2E" in normalized_receipt_text
+                assert "Total: R$ 20,00" in normalized_receipt_text
+                receipt_popup.close()
+
+                # O atalho de recibo abre uma janela separada. Reativar o painel
+                # POS pelo handler de navegação antes do cenário offline.
+                mobile_page.locator('#app-panel>nav button[data-tab="pos"]').evaluate("(node) => node.click()")
+                mobile_page.locator("#tab-pos").wait_for(state="visible")
+                mobile_page.locator("#pos-product-search").wait_for(state="visible")
+
+                # Venda offline: a falha real de transporte deve guardar o payload
+                # no dispositivo e sincronizá-lo no mesmo caixa sem duplicidade.
+                mobile_page.locator("#pos-product-search").fill("Produto E2E")
+                mobile_page.locator("#pos-add-form button").click()
+                mobile_page.get_by_text("Produto adicionado ao carrinho.").wait_for()
+                mobile_page.get_by_role("button", name="FINALIZAR VENDA").click()
+                offline_payment = mobile_page.locator("#pos-payment-rows .pos-payment-row").first
+                offline_payment.locator("[name=method]").select_option("PIX")
+                offline_payment.locator("[name=amount]").fill("20.00")
+                mobile_page.route("**/api/sales", lambda route: route.abort())
+                # Falha de armazenamento local: não limpar o carrinho nem perder a venda.
+                mobile_page.evaluate("""() => {
+                  window.__originalStorageSetItem = Storage.prototype.setItem;
+                  Storage.prototype.setItem = function(key, value) {
+                    if (key === "autogestao_pos_offline_queue_v1") throw new DOMException("Quota excedida", "QuotaExceededError");
+                    return window.__originalStorageSetItem.call(this, key, value);
+                  };
+                }""")
+                mobile_page.get_by_role("button", name="Confirmar pagamento").click()
+                mobile_page.get_by_text("Sem conexão e sem espaço para guardar a venda. Mantenha esta tela aberta e tente novamente.").wait_for()
+                assert "Produto E2E" in mobile_page.locator("#pos-cart").inner_text(), (
+                  "Falha ao persistir a fila não deve limpar o carrinho nem descartar a venda."
+                )
+                assert mobile_page.evaluate("localStorage.getItem('autogestao_pos_offline_queue_v1')") is None, (
+                  "A falha simulada de armazenamento não deve gravar uma fila parcial."
+                )
+                mobile_page.evaluate("""() => {
+                  Storage.prototype.setItem = window.__originalStorageSetItem;
+                  delete window.__originalStorageSetItem;
+                }""")
+                mobile_page.get_by_role("button", name="Confirmar pagamento").click()
+                mobile_page.get_by_text("Venda salva neste dispositivo. Aguardando sincronização.").wait_for()
+                mobile_page.locator("#pos-offline-queue").wait_for(state="visible")
+                assert "1 venda(s) aguardando sincronização" in mobile_page.locator("#pos-offline-count").inner_text()
+                queued_payload = mobile_page.evaluate("""() => {
+                  const rows = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]");
+                  return rows.length === 1 && rows[0].status === "pending"
+                    && rows[0].payload.items.length === 1
+                    && rows[0].payload.payments[0].amount === "20.00";
+                }""")
+                assert queued_payload, "A venda offline deve preservar payload, pagamento e status pendente."
+                # Uma venda pendente deve impedir a troca de filial/PDV.
+                original_context = mobile_page.evaluate("""() => ({
+                  branch: localStorage.getItem("autogestao_context")
+                    ? JSON.parse(localStorage.getItem("autogestao_context")).branch_id : null,
+                  pos: localStorage.getItem("autogestao_context")
+                    ? JSON.parse(localStorage.getItem("autogestao_context")).pos_id : null
+                })""")
+                mobile_page.get_by_role("button", name="Trocar filial / PDV").click()
+                mobile_page.locator("#context-panel").wait_for(state="visible")
+                mobile_page.locator("#context-pos").evaluate("""(select, posId) => {
+                  const option = document.createElement("option");
+                  option.value = String(Number(posId) + 999999);
+                  option.textContent = "PDV alternativo de teste";
+                  select.append(option);
+                }""", original_context["pos"])
+                mobile_page.locator("#context-pos").select_option(str(original_context["pos"] + 999999))
+                mobile_page.get_by_role("button", name="Entrar no PDV").click()
+                mobile_page.get_by_text(
+                  "Há vendas pendentes vinculadas ao caixa original. A troca foi bloqueada para preservar os registros e permitir a sincronização no contexto correto."
+                ).wait_for()
+                assert mobile_page.evaluate(
+                  "JSON.parse(localStorage.getItem('autogestao_pos_offline_queue_v1') || '[]').length"
+                ) == 1, "A tentativa de troca não deve remover a venda pendente."
+                mobile_page.locator("#context-pos").select_option(str(original_context["pos"]))
+                mobile_page.get_by_role("button", name="Entrar no PDV").click()
+                mobile_page.locator("#app-panel").wait_for(state="visible")
+                assert mobile_page.evaluate(
+                  "JSON.parse(localStorage.getItem('autogestao_pos_offline_queue_v1') || '[]').length"
+                ) == 1, "Retornar ao contexto original deve preservar a fila offline."
+                # Recarregar a sessão operacional garante que o caixa atual seja
+                # consultado novamente antes de testar a nova tentativa da fila.
+                mobile_page.reload()
+                mobile_page.locator("#pos-offline-sync").wait_for(state="visible")
+                mobile_page.wait_for_function("""() => {
+                  const rows = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]");
+                  return rows.length === 1 && rows[0].status === "pending";
+                }""")
+                assert not mobile_page.locator("#pos-offline-sync").is_disabled(), (
+                  "A sincronização deve estar habilitada no contexto original após recarregar a sessão."
+                )
+                mobile_page.unroute("**/api/sales")
+
+                # HTTP 503 é temporário: preservar a venda na fila para nova tentativa.
+                mobile_page.route(
+                    "**/api/sales",
+                    lambda route: route.fulfill(
+                        status=503,
+                        content_type="application/json",
+                        body='{"detail":"Serviço temporariamente indisponível."}',
+                    ),
+                )
+                mobile_page.locator("#pos-offline-sync").click()
+                mobile_page.get_by_text(
+                    "Falha temporária. A venda permanece pendente para nova tentativa."
+                ).wait_for()
+                retry_state = mobile_page.evaluate("""() => {
+                  const rows = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]");
+                  return rows.length === 1 && rows[0].status === "pending"
+                    && rows[0].error.includes("HTTP 503");
+                }""")
+                assert retry_state, "HTTP 503 deve manter a venda pendente e preservar seu registro."
+
+                mobile_page.unroute("**/api/sales")
+                mobile_page.locator("#pos-offline-sync").click()
+                mobile_page.get_by_text("Venda #3 sincronizada. Total: R$ 20,00.").wait_for()
+                mobile_page.locator("#pos-offline-queue").wait_for(state="hidden")
+                assert mobile_page.evaluate(
+                    "localStorage.getItem('autogestao_pos_offline_queue_v1')"
+                ) in (None, "[]"), "A fila deve remover a venda após sincronização confirmada."
+
+                stock_after_sync = mobile_page.evaluate("""async () => {
+                  const token = localStorage.getItem("autogestao_token");
+                  const headers = {Authorization: "Bearer " + token};
+                  const productsResponse = await fetch("/api/products", {headers});
+                  if (!productsResponse.ok) throw new Error("Falha ao consultar produtos após sincronização.");
+                  const products = await productsResponse.json();
+                  const product = products.find(item => item.sku === "E2E-PROD-001");
+                  if (!product) throw new Error("Produto E2E não localizado após sincronização.");
+                  const stockResponse = await fetch("/api/products/" + product.id + "/stock", {headers});
+                  if (!stockResponse.ok) throw new Error("Falha ao consultar saldo após sincronização.");
+                  return await stockResponse.json();
+                }""")
+                assert str(stock_after_sync["quantity"]) == "9.000", (
+                    "A venda sincronizada deve baixar uma unidade no estoque. "
+                    f"Saldo retornado: {stock_after_sync!r}"
+                )
+
+                # Dados locais ilegíveis devem ser preservados, bloquear sincronização
+                # e impedir a troca de filial/PDV.
+                mobile_page.evaluate("""() => {
+                  localStorage.setItem("autogestao_pos_offline_queue_v1", "{registro-corrompido");
+                  window.dispatchEvent(new Event("online"));
+                }""")
+                mobile_page.locator("#pos-offline-queue").wait_for(state="visible")
+                assert "fila de vendas ilegível" in mobile_page.locator("#pos-offline-count").inner_text().lower()
+                assert mobile_page.locator("#pos-offline-sync").is_disabled()
+                mobile_page.get_by_role("button", name="Trocar filial / PDV").click()
+                mobile_page.locator("#context-panel").wait_for(state="visible")
+                mobile_page.locator("#context-pos").evaluate("""(select) => {
+                  const option = document.createElement("option");
+                  option.value = String(Number(select.value) + 999999);
+                  option.textContent = "PDV alternativo de teste";
+                  select.append(option);
+                }""")
+                corrupt_target = mobile_page.locator("#context-pos").locator("option").last.get_attribute("value")
+                mobile_page.locator("#context-pos").select_option(corrupt_target)
+                mobile_page.get_by_role("button", name="Entrar no PDV").click()
+                mobile_page.get_by_text(
+                  "O registro local de vendas não pode ser lido. Não troque de filial ou PDV neste dispositivo até a análise dos dados."
+                ).wait_for()
+                assert mobile_page.evaluate(
+                  "localStorage.getItem('autogestao_pos_offline_queue_v1')"
+                ) == "{registro-corrompido", "A fila ilegível deve permanecer preservada."
+                assert not mobile_errors, f"Erros JavaScript no PDV Android: {mobile_errors!r}"
+                mobile_page.close()
                 browser.close()
         finally:
             if server.poll() is None:

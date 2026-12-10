@@ -9,6 +9,15 @@
       return null;
     }
   };
+  function readSavedContext() {
+    try {
+      const value = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch {
+      return {};
+    }
+  }
+
   const contextPanel = document.createElement("section");
   contextPanel.id = "context-panel";
   contextPanel.className = "panel login hidden";
@@ -143,12 +152,47 @@
     const branchId = Number(document.querySelector("#context-branch").value);
     const posId = Number(document.querySelector("#context-pos").value);
     const previousToken = state.token;
+    const savedContext = readSavedContext();
+    const changingContext = !!(savedContext.branch_id && savedContext.pos_id)
+      && (Number(savedContext.branch_id) !== branchId || Number(savedContext.pos_id) !== posId);
+    if (changingContext && state.posCart?.length) {
+      notice("Finalize ou limpe a venda em andamento antes de trocar de filial ou PDV.", true);
+      document.querySelector("#context-result").textContent = "Há itens no carrinho do PDV atual. A troca foi bloqueada para evitar registrar a venda em outro caixa.";
+      return;
+    }
+    let pendingOfflineSales = [];
+    let offlineQueueUnreadable = false;
+    const offlineQueueRaw = localStorage.getItem("autogestao_pos_offline_queue_v1");
+    if (offlineQueueRaw) {
+      try {
+        pendingOfflineSales = JSON.parse(offlineQueueRaw);
+        offlineQueueUnreadable = !Array.isArray(pendingOfflineSales);
+      } catch {
+        offlineQueueUnreadable = true;
+      }
+    }
+    if (changingContext && offlineQueueUnreadable) {
+      notice("A fila local de vendas está ilegível. A troca foi bloqueada para preservar os dados.", true);
+      document.querySelector("#context-result").textContent = "O registro local de vendas não pode ser lido. Não troque de filial ou PDV neste dispositivo até a análise dos dados.";
+      return;
+    }
+    if (changingContext && Array.isArray(pendingOfflineSales) && pendingOfflineSales.length) {
+      notice("Sincronize ou resolva as vendas pendentes antes de trocar de filial ou PDV.", true);
+      document.querySelector("#context-result").textContent = "Há vendas pendentes vinculadas ao caixa original. A troca foi bloqueada para preservar os registros e permitir a sincronização no contexto correto.";
+      return;
+    }
     try {
       const result = await originalApi("/api/auth/context", {
         method: "POST",
         body: JSON.stringify({ branch_id: branchId, pos_id: posId })
       });
       state.token = result.access_token;
+      if (changingContext) {
+        state.posSaleIdempotencyKey = null;
+        state.lastSale = null;
+        const resultPanel = document.querySelector("#pos-result");
+        if (resultPanel) resultPanel.textContent = "";
+      }
       localStorage.setItem("autogestao_token", state.token);
       // A nova sessão deve ser ativada sem aguardar a revogação da anterior.
       const previousRevocation = previousToken
@@ -189,7 +233,7 @@
     if (payload.typ === "operational") {
       await applyPermissionVisibility();
       await originalRefresh();
-      const saved = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
+      const saved = readSavedContext();
       contextLabel.textContent = "Sessão operacional ativa | PDV #" + (saved.pos_id || payload.pos_id);
       contextPanel.classList.add("hidden");
       return;
@@ -221,7 +265,7 @@
     if (renewing || !state.token) return;
     const payload = decodePayload(state.token);
     if (!payload || payload.typ !== "operational" || payload.exp - Math.floor(Date.now() / 1000) > 120) return;
-    const saved = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
+    const saved = readSavedContext();
     if (!saved.branch_id || !saved.pos_id) return;
     renewing = true;
     try {

@@ -1,10 +1,18 @@
 """Cria o administrador inicial e o primeiro contexto de operação local."""
 import os
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import select
 
-from backend.app.database import Base, engine, SessionLocal
+from backend.app.database import SessionLocal
 from backend.app.models import (
     Branch,
     Company,
@@ -24,7 +32,8 @@ def main():
     if len(password) < 12:
         raise SystemExit("A senha inicial deve ter pelo menos 12 caracteres.")
 
-    Base.metadata.create_all(bind=engine)
+    alembic_config = Config(str(PROJECT_ROOT / "alembic.ini"))
+    command.upgrade(alembic_config, "head")
     with SessionLocal() as db:
         existing = db.scalar(select(User).where(
             User.company_id == company_id,

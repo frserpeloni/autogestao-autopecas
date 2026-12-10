@@ -25,6 +25,10 @@ class ProductCreate(BaseModel):
     unit: str = Field(default="UN", min_length=1, max_length=12)
     sale_price: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=14, decimal_places=2)
 
+class ProductCsvImportRequest(BaseModel):
+    csv_content: str = Field(min_length=1, max_length=2_000_000)
+
+
 class ProductRead(ProductCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -176,6 +180,7 @@ class SalePaymentCreate(BaseModel):
 
 class SaleCreate(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=80)
+    register_id: int | None = Field(default=None, gt=0)
     items: list[SaleItemCreate] = Field(min_length=1, max_length=200)
     payments: list[SalePaymentCreate] = Field(min_length=1, max_length=10)
     discount_authorizer_username: str | None = Field(default=None, max_length=80)
@@ -184,3 +189,20 @@ class SaleCreate(BaseModel):
 
 class DiscountLimitUpdate(BaseModel):
     discount_limit_pct: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
+
+
+class ManualSaleCreate(BaseModel):
+    idempotency_key: str = Field(min_length=8, max_length=80)
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+
+
+class ManualSaleItemIdentify(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+
+
+class ManualSaleReconcile(BaseModel):
+    items: list[ManualSaleItemIdentify] = Field(min_length=1, max_length=100)
+    reason: str = Field(min_length=3, max_length=500)
+    owner_username: str | None = Field(default=None, max_length=80)
+    owner_password: str | None = Field(default=None, max_length=256)
