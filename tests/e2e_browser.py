@@ -754,6 +754,25 @@ def main():
                 offline_payment.locator("[name=method]").select_option("PIX")
                 offline_payment.locator("[name=amount]").fill("20.00")
                 mobile_page.route("**/api/sales", lambda route: route.abort())
+                # Falha de armazenamento local: não limpar o carrinho nem perder a venda.
+                mobile_page.evaluate("""() => {
+                  const original = Storage.prototype.setItem;
+                  Storage.prototype.setItem = function(key, value) {
+                    if (key === "autogestao_pos_offline_queue_v1") throw new DOMException("Quota excedida", "QuotaExceededError");
+                    return original.call(this, key, value);
+                  };
+                }""")
+                mobile_page.get_by_role("button", name="Confirmar pagamento").click()
+                mobile_page.get_by_text("Sem conexão e sem espaço para guardar a venda. Mantenha esta tela aberta e tente novamente.").wait_for()
+                assert "Produto E2E" in mobile_page.locator("#pos-cart").inner_text(), (
+                  "Falha ao persistir a fila não deve limpar o carrinho nem descartar a venda."
+                )
+                assert mobile_page.evaluate("localStorage.getItem('autogestao_pos_offline_queue_v1')") is None, (
+                  "A falha simulada de armazenamento não deve gravar uma fila parcial."
+                )
+                mobile_page.evaluate("""() => {
+                  delete Storage.prototype.setItem;
+                }""")
                 mobile_page.get_by_role("button", name="Confirmar pagamento").click()
                 mobile_page.get_by_text("Venda salva neste dispositivo. Aguardando sincronização.").wait_for()
                 mobile_page.locator("#pos-offline-queue").wait_for(state="visible")
