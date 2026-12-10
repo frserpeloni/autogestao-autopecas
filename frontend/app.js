@@ -505,6 +505,8 @@ $("#payables-list").addEventListener("click",async e=>{
 
 
 let selectedManualSaleId = null;
+let pendingManualSaleKey = null;
+let pendingManualSaleAmount = null;
 function canUseDiversos() {
   return hasPermission("manual_sale.enter") || hasPermission("manual_sale.form.create") || hasPermission("manual_sale.reconcile");
 }
@@ -561,11 +563,21 @@ $("#diversos-entry-form").addEventListener("submit", async event => {
   if (!state.registerId) { $("#diversos-entry-result").textContent = "Abra o caixa antes de registrar DIVERSOS."; return; }
   const amount = Number(new FormData(event.target).get("amount"));
   if (!Number.isFinite(amount) || amount <= 0) { $("#diversos-entry-result").textContent = "Informe um valor válido."; return; }
-  const key = "diversos-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()+"-"+Math.random().toString(36).slice(2));
+  if (pendingManualSaleKey && pendingManualSaleAmount !== amount) {
+    $("#diversos-entry-result").textContent = "Existe uma tentativa anterior sem confirmação. Repita o mesmo valor para evitar duplicidade.";
+    return;
+  }
+  if (!pendingManualSaleKey) {
+    pendingManualSaleKey = "diversos-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()+"-"+Math.random().toString(36).slice(2));
+    pendingManualSaleAmount = amount;
+  }
+  const key = pendingManualSaleKey;
   const button = event.target.querySelector('button[type="submit"]');
   button.disabled = true;
   try {
     const result = await api("/api/manual-sales", {method:"POST", body:JSON.stringify({idempotency_key:key,amount:amount.toFixed(2)})});
+    pendingManualSaleKey = null;
+    pendingManualSaleAmount = null;
     event.target.reset();
     $("#diversos-entry-result").textContent = "Lançamento #"+result.id+" registrado por "+money(result.amount)+". A identificação fica pendente.";
     if (hasPermission("manual_sale.form.create")) await loadManualSales();
