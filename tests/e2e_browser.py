@@ -652,7 +652,7 @@ def main():
                 }""")
                 assert revoked_status == 401, f"Token deveria ser revogado após logout, recebeu HTTP {revoked_status}"
                 page.get_by_label("Empresa / Código").fill("tiger")
-                page.get_by_label("Usuário").fill("operator-e2e")
+                page.locator("#login-form input[name='username']").fill("operator-e2e")
                 page.get_by_label("Senha").fill("Operator-E2E-Password-2026!")
                 page.get_by_role("button", name="Entrar").click()
                 page.locator("#context-panel").wait_for(state="visible")
