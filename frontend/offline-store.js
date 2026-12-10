@@ -82,9 +82,13 @@
     const store = transaction.objectStore(STORE_NAME);
     const keysRequest = store.getAllKeys();
     keysRequest.onsuccess = () => {
-      const existingKeys = new Set(keysRequest.result);
-      for (const row of rows) {
-        if (!existingKeys.has(row.idempotency_key)) store.put(row);
+      try {
+        const existingKeys = new Set(keysRequest.result);
+        for (const row of rows) {
+          if (!existingKeys.has(row.idempotency_key)) store.put(row);
+        }
+      } catch {
+        transaction.abort();
       }
     };
     await completed;
