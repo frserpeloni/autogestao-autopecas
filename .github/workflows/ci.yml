@@ -55,6 +55,7 @@ jobs:
       - name: Validate frontend JavaScript
         shell: pwsh
         run: |
+          node --check frontend/offline-store.js
           node --check frontend/app.js
           node --check frontend/context.js
       - name: Compile Python sources
