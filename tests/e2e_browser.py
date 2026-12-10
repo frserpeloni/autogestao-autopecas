@@ -756,10 +756,10 @@ def main():
                 mobile_page.route("**/api/sales", lambda route: route.abort())
                 # Falha de armazenamento local: não limpar o carrinho nem perder a venda.
                 mobile_page.evaluate("""() => {
-                  const original = Storage.prototype.setItem;
+                  window.__originalStorageSetItem = Storage.prototype.setItem;
                   Storage.prototype.setItem = function(key, value) {
                     if (key === "autogestao_pos_offline_queue_v1") throw new DOMException("Quota excedida", "QuotaExceededError");
-                    return original.call(this, key, value);
+                    return window.__originalStorageSetItem.call(this, key, value);
                   };
                 }""")
                 mobile_page.get_by_role("button", name="Confirmar pagamento").click()
@@ -771,7 +771,8 @@ def main():
                   "A falha simulada de armazenamento não deve gravar uma fila parcial."
                 )
                 mobile_page.evaluate("""() => {
-                  delete Storage.prototype.setItem;
+                  Storage.prototype.setItem = window.__originalStorageSetItem;
+                  delete window.__originalStorageSetItem;
                 }""")
                 mobile_page.get_by_role("button", name="Confirmar pagamento").click()
                 mobile_page.get_by_text("Venda salva neste dispositivo. Aguardando sincronização.").wait_for()
