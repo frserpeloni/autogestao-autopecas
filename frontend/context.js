@@ -160,6 +160,13 @@
       document.querySelector("#context-result").textContent = "Há itens no carrinho do PDV atual. A troca foi bloqueada para evitar registrar a venda em outro caixa.";
       return;
     }
+    let pendingOfflineSales = [];
+    try { pendingOfflineSales = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]"); } catch {}
+    if (changingContext && Array.isArray(pendingOfflineSales) && pendingOfflineSales.length) {
+      notice("Sincronize ou resolva as vendas pendentes antes de trocar de filial ou PDV.", true);
+      document.querySelector("#context-result").textContent = "Há vendas pendentes vinculadas ao caixa original. A troca foi bloqueada para preservar os registros e permitir a sincronização no contexto correto.";
+      return;
+    }
     try {
       const result = await originalApi("/api/auth/context", {
         method: "POST",

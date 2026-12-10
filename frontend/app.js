@@ -2,7 +2,7 @@ const state={token:localStorage.getItem("autogestao_token")||"",products:[],supp
 const $=s=>document.querySelector(s);
 const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.__autogestaoPermissions.includes(code);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
-async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok){const detail=data.detail;const message=typeof detail==="string"?detail:(detail&&typeof detail==="object"?(detail.message||JSON.stringify(detail)):"Falha na operação ("+r.status+")");throw new Error(message)}return data}
+async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok){const detail=data.detail;const message=typeof detail==="string"?detail:(detail&&typeof detail==="object"?(detail.message||JSON.stringify(detail)):"Falha na operação ("+r.status+")");const error=new Error(message);error.status=r.status;throw error}return data}
 const POS_OFFLINE_QUEUE_KEY="autogestao_pos_offline_queue_v1";
 function readOfflineSales(){
  try{const value=JSON.parse(localStorage.getItem(POS_OFFLINE_QUEUE_KEY)||"[]");return Array.isArray(value)?value:[];}catch{return [];}
@@ -14,6 +14,7 @@ function offlineContext(){
  try{const value=JSON.parse(localStorage.getItem("autogestao_context")||"{}");return {branch_id:Number(value.branch_id),pos_id:Number(value.pos_id)};}catch{return {branch_id:0,pos_id:0};}
 }
 function isNetworkFailure(error){return !navigator.onLine||error instanceof TypeError;}
+function isRetryableServerFailure(error){return [408,425,429].includes(error?.status)||Number(error?.status)>=500;}
 function renderOfflineSales(){
  const items=readOfflineSales(),panel=$("#pos-offline-queue");
  if(!panel)return;
@@ -49,7 +50,7 @@ async function syncOfflineSales(){
    writeOfflineSales(items.filter(entry=>entry.idempotency_key!==item.idempotency_key));
    $("#pos-result").textContent="Venda #"+sale.id+" sincronizada. Total: "+money(sale.total)+".";
   }catch(error){
-   if(isNetworkFailure(error)){item.status="pending";item.error="Sem conexão. Nova tentativa necessária.";writeOfflineSales(items);notice("Conexão interrompida. A venda permanece pendente.",true);break;}
+   if(isNetworkFailure(error)||isRetryableServerFailure(error)){item.status="pending";item.error=isNetworkFailure(error)?"Sem conexão. Nova tentativa necessária.":"Servidor temporariamente indisponível (HTTP "+error.status+"). Nova tentativa necessária.";writeOfflineSales(items);notice("Falha temporária. A venda permanece pendente para nova tentativa.",true);break;}
    item.status="blocked";item.error=error.message||"Falha ao sincronizar.";writeOfflineSales(items);
   }
   renderOfflineSales();
