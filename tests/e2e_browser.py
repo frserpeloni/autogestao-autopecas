@@ -172,7 +172,9 @@ def main():
                 # Abertura bloqueada seguida de sucesso tardio não pode publicar
                 # uma conexão órfã nem deixar o armazenamento em estado inconsistente.
                 recovery_page = browser.new_page()
-                recovery_page.set_content("<html><body>IndexedDB recovery test</body></html>")
+                # IndexedDB não fica disponível em about:blank no Chromium do CI.
+                # Executa o teste no mesmo origin HTTP da aplicação.
+                recovery_page.goto("http://127.0.0.1:8765/", wait_until="domcontentloaded")
                 offline_store_source = (ROOT / "frontend" / "offline-store.js").read_text(encoding="utf-8")
                 recovery_page.evaluate("""() => {
                   const originalOpen = indexedDB.open.bind(indexedDB);
@@ -205,6 +207,37 @@ def main():
                     "errorMentionsBlocked": True,
                     "lateConnectionClosed": True
                 }, f"A abertura tardia do IndexedDB não foi descartada: {late_open_state!r}"
+                # Falha na primeira abertura deve liberar databasePromise para retry.
+                recovery_page.evaluate("""() => {
+                  indexedDB.open = window.__originalIndexedDbOpen;
+                  const originalOpen = indexedDB.open.bind(indexedDB);
+                  const failedRequest = {};
+                  let attempts = 0;
+                  indexedDB.open = (...args) => {
+                    attempts += 1;
+                    if (attempts === 1) return failedRequest;
+                    return originalOpen(...args);
+                  };
+                  window.__retryOpenState = {originalOpen, failedRequest, get attempts() { return attempts; }};
+                }""")
+                failed_open_state = recovery_page.evaluate("""async () => {
+                  const pending = window.AutogestaoOfflineStore.list();
+                  window.__retryOpenState.failedRequest.error = new DOMException(
+                    "Falha simulada de abertura", "UnknownError"
+                  );
+                  window.__retryOpenState.failedRequest.onerror();
+                  const failed = await pending;
+                  const retry = await window.AutogestaoOfflineStore.list();
+                  return {
+                    firstAttemptFailed: failed.ok === false,
+                    retrySucceeded: retry.ok === true,
+                    attempts: window.__retryOpenState.attempts,
+                    retryError: retry.error
+                  };
+                }""")
+                assert failed_open_state["firstAttemptFailed"] and failed_open_state["retrySucceeded"] and failed_open_state["attempts"] == 2, (
+                    f"A falha de abertura impediu a nova tentativa do IndexedDB: {failed_open_state!r}"
+                )
                 recovery_page.close()
 
                 page = browser.new_page()
@@ -253,8 +286,8 @@ def main():
                 page.evaluate("localStorage.removeItem('autogestao_context')")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
-                page.get_by_label("Usuário").fill("admin")
-                page.get_by_label("Senha").fill("E2E-Password-2026!")
+                page.locator("#login-form input[name='username']").fill("admin")
+                page.locator("#login-form input[name='password']").fill("E2E-Password-2026!")
                 page.get_by_role("button", name="Entrar").click()
                 page.locator("#context-panel").wait_for(state="visible")
                 page.locator("#context-branch").select_option(label="01 · Matriz")
@@ -619,8 +652,8 @@ def main():
                 }""")
                 assert revoked_status == 401, f"Token deveria ser revogado após logout, recebeu HTTP {revoked_status}"
                 page.get_by_label("Empresa / Código").fill("tiger")
-                page.get_by_label("Usuário").fill("operator-e2e")
-                page.get_by_label("Senha").fill("Operator-E2E-Password-2026!")
+                page.locator("#login-form input[name='username']").fill("operator-e2e")
+                page.locator("#login-form input[name='password']").fill("Operator-E2E-Password-2026!")
                 page.get_by_role("button", name="Entrar").click()
                 page.locator("#context-panel").wait_for(state="visible")
                 page.locator("#context-branch").select_option(label="01 · Matriz")
@@ -671,8 +704,8 @@ def main():
 
                 page.get_by_role("button", name="Sair").click()
                 page.get_by_label("Empresa / Código").fill("tiger")
-                page.get_by_label("Usuário").fill("owner-e2e")
-                page.get_by_label("Senha").fill("Owner-E2E-Password-2026!")
+                page.locator("#login-form input[name='username']").fill("owner-e2e")
+                page.locator("#login-form input[name='password']").fill("Owner-E2E-Password-2026!")
                 page.get_by_role("button", name="Entrar").click()
                 page.locator("#context-panel").wait_for(state="visible")
                 page.locator("#context-branch").select_option(label="01 · Matriz")
@@ -730,8 +763,8 @@ def main():
                 mobile_page.on("pageerror", lambda error: mobile_errors.append(str(error)))
                 mobile_page.goto(BASE_URL, wait_until="networkidle")
                 mobile_page.get_by_label("Empresa / Código").fill("tiger")
-                mobile_page.get_by_label("Usuário").fill("admin")
-                mobile_page.get_by_label("Senha").fill("E2E-Password-2026!")
+                mobile_page.locator("#login-form input[name='username']").fill("admin")
+                mobile_page.locator("#login-form input[name='password']").fill("E2E-Password-2026!")
                 mobile_page.get_by_role("button", name="Entrar").click()
                 mobile_page.locator("#context-panel").wait_for(state="visible")
                 mobile_page.locator("#context-branch").select_option(label="01 · Matriz")
@@ -846,7 +879,8 @@ def main():
                     error: null
                   };
                   const duplicate = {...saved.items[0], total: 999};
-                  localStorage.setItem("autogestao_pos_offline_queue_v1", JSON.stringify([legacy, duplicate]));
+                  const duplicateLegacy = {...legacy, total: 777};
+                  localStorage.setItem("autogestao_pos_offline_queue_v1", JSON.stringify([legacy, duplicateLegacy, duplicate]));
                 }""")
                 # A migração importa a nova linha e preserva o registro já gravado
                 # no IndexedDB, mesmo quando a cópia antiga contém o mesmo ID.
@@ -859,11 +893,12 @@ def main():
                     ok: result.ok,
                     count: result.items.length,
                     migrated: result.items.some(item => item.idempotency_key === "legacy-migrated-test-001"),
+                    firstLegacyDuplicatePreserved: result.items.find(item => item.idempotency_key === "legacy-migrated-test-001")?.total === 1,
                     preserved: original && original.total === 20,
                     legacyRemoved: localStorage.getItem("autogestao_pos_offline_queue_v1") === null
                   };
                 }""")
-                assert migration_state["ok"] and migration_state["count"] == 2 and migration_state["migrated"] and migration_state["preserved"] and migration_state["legacyRemoved"], (
+                assert migration_state["ok"] and migration_state["count"] == 2 and migration_state["migrated"] and migration_state["firstLegacyDuplicatePreserved"] and migration_state["preserved"] and migration_state["legacyRemoved"], (
                   f"A migração da fila antiga não foi concluída corretamente: {migration_state!r}"
                 )
                 mobile_page.evaluate("""async () => {

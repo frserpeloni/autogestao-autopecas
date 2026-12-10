@@ -1246,6 +1246,8 @@ def create_manual_sale(payload: ManualSaleCreate, user: User = Depends(get_curre
     if existing is not None:
         if existing.branch_id != branch_id or existing.pos_id != pos_id:
             raise HTTPException(status_code=409, detail="Chave DIVERSOS vinculada a outro PDV.")
+        if Decimal(existing.amount) != payload.amount:
+            raise HTTPException(status_code=409, detail="Chave DIVERSOS reutilizada com valor diferente.")
         return _manual_sale_payload(existing)
     register = db.scalar(select(CashRegister).where(
         *_cash_register_scope(user), CashRegister.status == "OPEN"

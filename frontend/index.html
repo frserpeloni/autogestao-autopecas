@@ -13,7 +13,7 @@
       <p class="hint">Acesso inicial definido pelo administrador do sistema.</p>
     </section>
     <section id="app-panel" class="hidden">
-      <nav><button data-tab="products" class="active">Produtos</button><button data-tab="stock">Estoque</button><button data-tab="suppliers">Fornecedores</button><button data-tab="purchases">Compras</button><button data-tab="pos">Frente de caixa</button><button data-tab="sales">Histórico de vendas</button><button data-tab="discounts">Limites de desconto</button><button data-tab="payables">Contas a pagar</button><button data-tab="users">Usuários e permissões</button></nav>
+      <nav><button data-tab="products" class="active">Produtos</button><button data-tab="stock">Estoque</button><button data-tab="suppliers">Fornecedores</button><button data-tab="purchases">Compras</button><button data-tab="pos">Frente de caixa</button><button data-tab="sales">Histórico de vendas</button><button data-tab="diversos">DIVERSOS</button><button data-tab="discounts">Limites de desconto</button><button data-tab="payables">Contas a pagar</button><button data-tab="users">Usuários e permissões</button></nav>
       <div id="notice" role="status"></div>
       <section id="tab-products" class="panel tab">
         <h2>Cadastro de produtos</h2><form id="product-form" class="form-grid">
@@ -140,6 +140,34 @@
           <div class="form-grid"><label>Fundo inicial (R$)<input id="cash-opening-float" type="number" min="0" step="0.01" value="0.00"></label><button type="button" id="cash-open">Abrir caixa</button><button type="button" id="cash-close" class="secondary">Fechar caixa</button><label>Justificativa para fechar caixa de outro funcionário<input id="cash-close-reason" maxlength="500"></label></div>
           <h3>Suprimento e sangria</h3><form id="cash-movement-form" class="form-grid"><label>Tipo<select name="movement_type"><option value="SUPRIMENTO">Suprimento</option><option value="SANGRIA">Sangria</option></select></label><label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Motivo<input name="notes" maxlength="300"></label><button>Registrar movimento</button></form>
         </details><nav class="pos-bottom-nav" aria-label="Atalhos do PDV"><button type="button" data-pos-nav="client"><span>♙</span>Cliente</button><button type="button" data-pos-nav="history"><span>◷</span>Histórico</button><button type="button" data-pos-nav="receipt"><span>▤</span>Recibo</button><button type="button" data-pos-nav="menu"><span>▦</span>Menu</button></nav>
+      </section>
+      <section id="tab-diversos" class="panel tab hidden">
+        <h2>Vendas DIVERSOS</h2>
+        <p class="hint">Registre o valor recebido quando não for possível identificar os produtos no atendimento. A venda fica pendente e não movimenta estoque até a identificação.</p>
+        <form id="diversos-entry-form" class="form-grid">
+          <label>Valor recebido (R$)<input name="amount" type="number" min="0.01" step="0.01" required></label>
+          <button type="submit">Registrar DIVERSOS</button>
+        </form>
+        <p id="diversos-entry-result" class="result">O lançamento exige caixa aberto e permissão específica.</p>
+        <div class="pos-section-heading"><h3>Vendas aguardando identificação</h3><button type="button" id="diversos-refresh" class="secondary">Atualizar</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Venda</th><th>Data</th><th>Operador</th><th>Caixa</th><th>Valor original</th><th>Status</th><th>Ação</th></tr></thead><tbody id="diversos-pending-list"></tbody></table></div>
+        <section id="diversos-reconcile-panel" class="panel hidden">
+          <h3 id="diversos-reconcile-title">Identificar produtos</h3>
+          <p id="diversos-original-amount" class="result"></p>
+          <form id="diversos-reconcile-form">
+            <div id="diversos-item-rows"></div>
+            <button type="button" id="diversos-add-item" class="secondary">Adicionar produto</button>
+            <label>Justificativa da identificação<input name="reason" minlength="3" maxlength="500" required></label>
+            <div id="diversos-owner-authorization" class="hidden">
+              <p class="hint">O total identificado difere do valor recebido. Informe as credenciais do proprietário para autorizar a divergência.</p>
+              <label>Usuário proprietário<input name="owner_username" autocomplete="username"></label>
+              <label>Senha do proprietário<input name="owner_password" type="password" autocomplete="current-password"></label>
+            </div>
+            <p id="diversos-reconcile-total" class="result">Total identificado: R$ 0,00</p>
+            <button type="submit">Confirmar identificação e atualizar estoque</button>
+            <button type="button" id="diversos-reconcile-cancel" class="secondary">Cancelar</button>
+          </form>
+        </section>
       </section>
       <section id="tab-users" class="panel tab hidden">
         <h2>Usuários e permissões</h2>
