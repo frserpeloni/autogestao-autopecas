@@ -161,7 +161,21 @@
       return;
     }
     let pendingOfflineSales = [];
-    try { pendingOfflineSales = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]"); } catch {}
+    let offlineQueueUnreadable = false;
+    const offlineQueueRaw = localStorage.getItem("autogestao_pos_offline_queue_v1");
+    if (offlineQueueRaw) {
+      try {
+        pendingOfflineSales = JSON.parse(offlineQueueRaw);
+        offlineQueueUnreadable = !Array.isArray(pendingOfflineSales);
+      } catch {
+        offlineQueueUnreadable = true;
+      }
+    }
+    if (changingContext && offlineQueueUnreadable) {
+      notice("A fila local de vendas está ilegível. A troca foi bloqueada para preservar os dados.", true);
+      document.querySelector("#context-result").textContent = "O registro local de vendas não pode ser lido. Não troque de filial ou PDV neste dispositivo até a análise dos dados.";
+      return;
+    }
     if (changingContext && Array.isArray(pendingOfflineSales) && pendingOfflineSales.length) {
       notice("Sincronize ou resolva as vendas pendentes antes de trocar de filial ou PDV.", true);
       document.querySelector("#context-result").textContent = "Há vendas pendentes vinculadas ao caixa original. A troca foi bloqueada para preservar os registros e permitir a sincronização no contexto correto.";

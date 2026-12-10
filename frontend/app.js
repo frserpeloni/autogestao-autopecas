@@ -4,7 +4,13 @@ const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
 async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok){const detail=data.detail;const message=typeof detail==="string"?detail:(detail&&typeof detail==="object"?(detail.message||JSON.stringify(detail)):"Falha na operação ("+r.status+")");const error=new Error(message);error.status=r.status;throw error}return data}
 const POS_OFFLINE_QUEUE_KEY="autogestao_pos_offline_queue_v1";
+function offlineQueueCorrupt(){
+ const raw=localStorage.getItem(POS_OFFLINE_QUEUE_KEY);
+ if(raw===null||raw==="")return false;
+ try{return !Array.isArray(JSON.parse(raw));}catch{return true;}
+}
 function readOfflineSales(){
+ if(offlineQueueCorrupt())return [];
  try{const value=JSON.parse(localStorage.getItem(POS_OFFLINE_QUEUE_KEY)||"[]");return Array.isArray(value)?value:[];}catch{return [];}
 }
 function writeOfflineSales(items){
@@ -16,12 +22,12 @@ function offlineContext(){
 function isNetworkFailure(error){return !navigator.onLine||error instanceof TypeError;}
 function isRetryableServerFailure(error){return [408,425,429].includes(error?.status)||Number(error?.status)>=500;}
 function renderOfflineSales(){
- const items=readOfflineSales(),panel=$("#pos-offline-queue");
+ const items=readOfflineSales(),corrupt=offlineQueueCorrupt(),panel=$("#pos-offline-queue");
  if(!panel)return;
- panel.classList.toggle("hidden",items.length===0);
- $("#pos-offline-count").textContent=items.length+" venda(s) aguardando sincronização";
- $("#pos-offline-list").innerHTML=items.map(item=>'<li>Venda de '+new Date(item.created_at).toLocaleString("pt-BR")+' · Caixa #'+esc(item.register_id)+' · '+money(item.total)+' · '+esc(item.status==="blocked"?(item.error||"Revisão necessária"):"Pendente")+'</li>').join("");
- $("#pos-offline-sync").disabled=!navigator.onLine||items.length===0;
+ panel.classList.toggle("hidden",items.length===0&&!corrupt);
+ $("#pos-offline-count").textContent=corrupt?"ERRO: fila de vendas ilegível. Não troque de filial ou PDV.":items.length+" venda(s) aguardando sincronização";
+ $("#pos-offline-list").innerHTML=corrupt?"<li>Os dados locais não foram alterados. Preserve este dispositivo e solicite análise antes de continuar.</li>":items.map(item=>'<li>Venda de '+new Date(item.created_at).toLocaleString("pt-BR")+' · Caixa #'+esc(item.register_id)+' · '+money(item.total)+' · '+esc(item.status==="blocked"?(item.error||"Revisão necessária"):"Pendente")+'</li>').join("");
+ $("#pos-offline-sync").disabled=corrupt||!navigator.onLine||items.length===0;
 }
 async function queueOfflineSale(body,total){
  const context=offlineContext();
@@ -33,6 +39,7 @@ async function queueOfflineSale(body,total){
  renderOfflineSales();return true;
 }
 async function syncOfflineSales(){
+ if(offlineQueueCorrupt()){notice("A fila local de vendas está ilegível. Sincronização bloqueada para preservar os dados.",true);renderOfflineSales();return;}
  if(!navigator.onLine){notice("Sem conexão. As vendas continuam guardadas neste dispositivo.",true);return;}
  const currentContext=offlineContext(),items=readOfflineSales();
  if(!items.length){renderOfflineSales();return;}
