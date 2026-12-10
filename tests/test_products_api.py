@@ -1523,6 +1523,10 @@ class ProductApiTests(unittest.TestCase):
         })
         self.assertEqual(duplicate.status_code, 201, duplicate.text)
         self.assertEqual(duplicate.json()["id"], entry.json()["id"])
+        conflicting_retry = self.client.post("/api/manual-sales", headers=headers, json={
+            "idempotency_key":"diversos-teste-idem-001", "amount":"21.00"
+        })
+        self.assertEqual(conflicting_retry.status_code, 409, conflicting_retry.text)
         stock = self.client.get(f"/api/products/{product_id}/stock", headers=headers)
         self.assertEqual(stock.json()["quantity"], "5.000")
         reconciled = self.client.post(f"/api/manual-sales/{entry.json()['id']}/reconcile",
