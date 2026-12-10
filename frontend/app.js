@@ -14,7 +14,7 @@ async function renderOfflineSales(){
  const result=await window.AutogestaoOfflineStore.list();
  const items=result.items||[],corrupt=!result.ok;
  panel.classList.toggle("hidden",items.length===0&&!corrupt);
- $("#pos-offline-count").textContent=corrupt?"ERRO: armazenamento local indisponível. Não troque de filial ou PDV.":items.length+" venda(s) aguardando sincronização";
+ $("#pos-offline-count").textContent=corrupt?"ERRO: fila de vendas ilegível ou armazenamento indisponível. Não troque de filial ou PDV.":items.length+" venda(s) aguardando sincronização";
  $("#pos-offline-list").innerHTML=corrupt?"<li>"+esc(result.error||"Os dados locais não foram alterados. Preserve este dispositivo e solicite análise antes de continuar.")+"</li>":items.map(item=>'<li>Venda de '+new Date(item.created_at).toLocaleString("pt-BR")+' · Caixa #'+esc(item.register_id)+' · '+money(item.total)+' · '+esc(item.status==="blocked"?(item.error||"Revisão necessária"):"Pendente")+'</li>').join("");
  $("#pos-offline-sync").disabled=corrupt||!navigator.onLine||items.length===0;
 }
