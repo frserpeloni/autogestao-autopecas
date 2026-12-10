@@ -794,6 +794,17 @@ def main():
                 assert mobile_page.evaluate(
                   "JSON.parse(localStorage.getItem('autogestao_pos_offline_queue_v1') || '[]').length"
                 ) == 1, "Retornar ao contexto original deve preservar a fila offline."
+                # Recarregar a sessão operacional garante que o caixa atual seja
+                # consultado novamente antes de testar a nova tentativa da fila.
+                mobile_page.reload()
+                mobile_page.locator("#pos-offline-sync").wait_for(state="visible")
+                mobile_page.wait_for_function("""() => {
+                  const rows = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]");
+                  return rows.length === 1 && rows[0].status === "pending";
+                }""")
+                assert not mobile_page.locator("#pos-offline-sync").is_disabled(), (
+                  "A sincronização deve estar habilitada no contexto original após recarregar a sessão."
+                )
                 mobile_page.unroute("**/api/sales")
 
                 # HTTP 503 é temporário: preservar a venda na fila para nova tentativa.
