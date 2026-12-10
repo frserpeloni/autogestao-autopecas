@@ -59,6 +59,7 @@ jobs:
           node --check frontend/diversos-offline.js
           node --check frontend/app.js
           node --check frontend/context.js
+          node --check frontend/context.js
       - name: Compile Python sources
         shell: pwsh
         run: |
