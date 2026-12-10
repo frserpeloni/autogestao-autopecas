@@ -172,6 +172,17 @@
         document.querySelector("#context-result").textContent = "Há vendas pendentes vinculadas ao caixa original. A troca foi bloqueada para preservar os registros e permitir a sincronização no contexto correto.";
         return;
       }
+      const diversosQueue = await window.SermaxDiversosOfflineStore.list();
+      if (!diversosQueue.ok) {
+        notice("A fila local de DIVERSOS está indisponível. A troca foi bloqueada para preservar os lançamentos.", true);
+        document.querySelector("#context-result").textContent = "Não foi possível consultar os lançamentos DIVERSOS locais. Preserve os dados deste dispositivo.";
+        return;
+      }
+      if (diversosQueue.items.length) {
+        notice("Sincronize ou resolva os lançamentos DIVERSOS pendentes antes de trocar de filial ou PDV.", true);
+        document.querySelector("#context-result").textContent = "Há lançamentos DIVERSOS vinculados ao caixa original. A troca foi bloqueada para preservar os registros.";
+        return;
+      }
     }
     try {
       const result = await originalApi("/api/auth/context", {
