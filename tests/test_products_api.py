@@ -1,6 +1,6 @@
 import os
 from decimal import Decimal
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import tempfile
 import unittest
 from pathlib import Path
@@ -434,8 +434,19 @@ class ProductApiTests(unittest.TestCase):
         })
         self.assertEqual(stale_register_sale.status_code, 409, stale_register_sale.text)
 
+    def _close_open_cash_register(self, headers):
+        current = self.client.get("/api/cash-registers/current", headers=headers)
+        self.assertEqual(current.status_code, 200, current.text)
+        if current.json().get("status") == "OPEN":
+            closed = self.client.post(
+                f"/api/cash-registers/{current.json()['id']}/close",
+                headers=headers,
+            )
+            self.assertEqual(closed.status_code, 200, closed.text)
+
     def test_split_payment_is_reported_by_method_at_cash_close(self):
         headers = self.tokens["empresa-a"]
+        self._close_open_cash_register(headers)
         opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"30.00"})
         self.assertEqual(opened.status_code, 201, opened.text)
         product = self.client.post("/api/products", headers=headers, json={
@@ -488,6 +499,7 @@ class ProductApiTests(unittest.TestCase):
 
     def test_sales_history_filters_dates_and_isolates_company(self):
         headers = self.tokens["empresa-a"]
+        self._close_open_cash_register(headers)
         opened = self.client.post("/api/cash-registers", headers=headers, json={"opening_float":"0.00"})
         self.assertEqual(opened.status_code, 201, opened.text)
         product = self.client.post("/api/products", headers=headers, json={
@@ -510,7 +522,8 @@ class ProductApiTests(unittest.TestCase):
         match = next(item for item in listed.json() if item["id"] == sale.json()["id"])
         self.assertEqual(match["payments"][0]["method"], "PIX")
         self.assertEqual(match["items"][0]["sku"], "HIST-001")
-        created_day = match["created_at"][:10]
+        created_at = datetime.fromisoformat(match["created_at"].replace("Z", "+00:00"))
+        created_day = created_at.astimezone(timezone(timedelta(hours=-3))).date().isoformat()
         filtered = self.client.get(f"/api/sales?date_from={created_day}&date_to={created_day}", headers=headers)
         self.assertEqual(filtered.status_code, 200, filtered.text)
         self.assertTrue(any(item["id"] == sale.json()["id"] for item in filtered.json()))
