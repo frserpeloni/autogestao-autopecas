@@ -785,7 +785,7 @@ def main():
                   if (!stockResponse.ok) throw new Error("Falha ao consultar saldo após sincronização.");
                   return await stockResponse.json();
                 }""")
-                assert stock_after_sync["quantity"] == 9, (
+                assert str(stock_after_sync["quantity"]) == "9.000", (
                     "A venda sincronizada deve baixar uma unidade no estoque. "
                     f"Saldo retornado: {stock_after_sync!r}"
                 )
