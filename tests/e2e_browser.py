@@ -756,9 +756,10 @@ def main():
                 mobile_page.route("**/api/sales", lambda route: route.abort())
                 # Falha de armazenamento local: não limpar o carrinho nem perder a venda.
                 mobile_page.evaluate("""() => {
-                  window.__originalIndexedDbAdd = IDBObjectStore.prototype.add;
-                  IDBObjectStore.prototype.add = function() {
-                    throw new DOMException("Quota excedida", "QuotaExceededError");
+                  window.__originalIndexedDbTransaction = IDBDatabase.prototype.transaction;
+                  IDBDatabase.prototype.transaction = function(storeNames, mode, options) {
+                    if (mode === "readwrite") throw new DOMException("Quota excedida", "QuotaExceededError");
+                    return window.__originalIndexedDbTransaction.call(this, storeNames, mode, options);
                   };
                 }""")
                 mobile_page.get_by_role("button", name="Confirmar pagamento").click()
@@ -772,8 +773,8 @@ def main():
                 }""")
                 assert failed_queue_state, "A falha simulada no IndexedDB não deve gravar uma fila parcial."
                 mobile_page.evaluate("""() => {
-                  IDBObjectStore.prototype.add = window.__originalIndexedDbAdd;
-                  delete window.__originalIndexedDbAdd;
+                  IDBDatabase.prototype.transaction = window.__originalIndexedDbTransaction;
+                  delete window.__originalIndexedDbTransaction;
                 }""")
                 mobile_page.get_by_role("button", name="Confirmar pagamento").click()
                 mobile_page.get_by_text("Venda salva neste dispositivo. Aguardando sincronização.").wait_for()
