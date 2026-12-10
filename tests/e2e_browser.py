@@ -807,7 +807,8 @@ def main():
                     error: null
                   };
                   const duplicate = {...saved.items[0], total: 999};
-                  localStorage.setItem("autogestao_pos_offline_queue_v1", JSON.stringify([legacy, duplicate]));
+                  const duplicateLegacy = {...legacy, total: 777};
+                  localStorage.setItem("autogestao_pos_offline_queue_v1", JSON.stringify([legacy, duplicateLegacy, duplicate]));
                 }""")
                 # A migração importa a nova linha e preserva o registro já gravado
                 # no IndexedDB, mesmo quando a cópia antiga contém o mesmo ID.
@@ -820,6 +821,7 @@ def main():
                     ok: result.ok,
                     count: result.items.length,
                     migrated: result.items.some(item => item.idempotency_key === "legacy-migrated-test-001"),
+                    firstLegacyDuplicatePreserved: result.items.find(item => item.idempotency_key === "legacy-migrated-test-001")?.total === 1,
                     preserved: original && original.total === 20,
                     legacyRemoved: localStorage.getItem("autogestao_pos_offline_queue_v1") === null
                   };
