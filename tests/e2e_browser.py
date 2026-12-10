@@ -172,7 +172,9 @@ def main():
                 # Abertura bloqueada seguida de sucesso tardio não pode publicar
                 # uma conexão órfã nem deixar o armazenamento em estado inconsistente.
                 recovery_page = browser.new_page()
-                recovery_page.set_content("<html><body>IndexedDB recovery test</body></html>")
+                # IndexedDB não fica disponível em about:blank no Chromium do CI.
+                # Executa o teste no mesmo origin HTTP da aplicação.
+                recovery_page.goto("http://127.0.0.1:8765/", wait_until="domcontentloaded")
                 offline_store_source = (ROOT / "frontend" / "offline-store.js").read_text(encoding="utf-8")
                 recovery_page.evaluate("""() => {
                   const originalOpen = indexedDB.open.bind(indexedDB);
