@@ -179,12 +179,12 @@ async function refresh(){
  if(hasPermission("purchase.create")&&!hasPermission("product.read")){state.products=await api("/api/selection/products");populatePurchaseProductSelects()}
  if(hasPermission("purchase.read"))await loadPurchases();
  if(hasPermission("user.manage")&&window.__autogestaoRole==="owner")await loadPermissionUsers();
- renderPosOptions();if(hasPermission("cash.read.own_pos")||hasPermission("cash.close.own")||hasPermission("cash.close.others"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true);
+ updateDiversosAccess();renderPosOptions();if(hasPermission("cash.read.own_pos")||hasPermission("cash.close.own")||hasPermission("cash.close.others"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true);
  if(window.matchMedia("(max-width: 720px)").matches){const posTab=document.querySelector('nav button[data-tab="pos"]');if(posTab)posTab.click();}
 }
 $("#login-form").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/auth/login",{method:"POST",body:JSON.stringify(formData(e.target))});state.token=d.access_token;localStorage.setItem("autogestao_token",state.token);await refresh();notice("Acesso autorizado.")}catch(err){notice(err.message,true)}});
 $("#logout").onclick=()=>{state.token="";localStorage.removeItem("autogestao_token");showApp(false)};
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!=="tab-"+b.dataset.tab));notice("");if(b.dataset.tab==="discounts")loadDiscountLimits();if(b.dataset.tab==="sales")loadSales();if(b.dataset.tab==="payables")loadPayables()});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!=="tab-"+b.dataset.tab));notice("");if(b.dataset.tab==="discounts")loadDiscountLimits();if(b.dataset.tab==="sales")loadSales();if(b.dataset.tab==="payables")loadPayables();if(b.dataset.tab==="diversos")loadManualSales()});
 function salesDateTime(value){
  const parsed=new Date(value);
  return Number.isNaN(parsed.getTime())?String(value||""):new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short"}).format(parsed);
