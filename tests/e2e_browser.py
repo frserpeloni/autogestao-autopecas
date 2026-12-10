@@ -704,8 +704,8 @@ def main():
 
                 page.get_by_role("button", name="Sair").click()
                 page.get_by_label("Empresa / Código").fill("tiger")
-                page.get_by_label("Usuário").fill("owner-e2e")
-                page.get_by_label("Senha").fill("Owner-E2E-Password-2026!")
+                page.locator("#login-form input[name='username']").fill("owner-e2e")
+                page.locator("#login-form input[name='password']").fill("Owner-E2E-Password-2026!")
                 page.get_by_role("button", name="Entrar").click()
                 page.locator("#context-panel").wait_for(state="visible")
                 page.locator("#context-branch").select_option(label="01 · Matriz")
