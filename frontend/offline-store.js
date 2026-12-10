@@ -27,7 +27,7 @@
       return Promise.reject(new Error("Este navegador não oferece IndexedDB. A fila offline foi bloqueada para preservar os dados."));
     }
     if (!databasePromise) {
-      databasePromise = new Promise((resolve, reject) => {
+      const pending = new Promise((resolve, reject) => {
         const request = indexedDB.open(DB_NAME, DB_VERSION);
         request.onupgradeneeded = () => {
           const database = request.result;
@@ -37,12 +37,22 @@
         };
         request.onsuccess = () => {
           const database = request.result;
-          database.onversionchange = () => database.close();
+          database.onversionchange = () => {
+            database.close();
+            if (databasePromise === pending) databasePromise = null;
+          };
           resolve(database);
         };
-        request.onerror = () => reject(request.error || new Error("Não foi possível abrir o banco local de contingência."));
-        request.onblocked = () => reject(new Error("A atualização do armazenamento local está bloqueada por outra aba. Feche as outras abas do SERMAX AUTOGESTÃO."));
+        request.onerror = () => {
+          if (databasePromise === pending) databasePromise = null;
+          reject(request.error || new Error("Não foi possível abrir o banco local de contingência."));
+        };
+        request.onblocked = () => {
+          if (databasePromise === pending) databasePromise = null;
+          reject(new Error("A atualização do armazenamento local está bloqueada por outra aba. Feche as outras abas do SERMAX AUTOGESTÃO."));
+        };
       });
+      databasePromise = pending;
     }
     return databasePromise;
   }
@@ -55,7 +65,8 @@
       throw new Error("A fila antiga de vendas está ilegível. Os dados originais foram preservados.");
     }
     if (!Array.isArray(rows) || rows.some(row =>
-      !row || typeof row !== "object" || typeof row.idempotency_key !== "string" || !row.idempotency_key
+      !row || typeof row !== "object" || Array.isArray(row) ||
+      typeof row.idempotency_key !== "string" || !row.idempotency_key
     )) {
       throw new Error("A fila antiga de vendas tem estrutura inválida. Os dados originais foram preservados.");
     }
@@ -85,7 +96,9 @@
       try {
         const existingKeys = new Set(keysRequest.result);
         for (const row of rows) {
-          if (!existingKeys.has(row.idempotency_key)) store.put(row);
+          if (existingKeys.has(row.idempotency_key)) continue;
+          store.add(row);
+          existingKeys.add(row.idempotency_key);
         }
       } catch {
         transaction.abort();
