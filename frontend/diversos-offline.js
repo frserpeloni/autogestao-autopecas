@@ -41,7 +41,12 @@
   const update = item => transact("readwrite", (store, set) => { store.put(item); set(true); });
   const remove = key => transact("readwrite", (store, set) => { store.delete(key); set(true); });
 
-  window.SermaxDiversosOfflineStore = { list };
+  window.SermaxDiversosOfflineStore = {
+    async list() {
+      try { return { ok: true, items: await list() }; }
+      catch (error) { return { ok: false, items: [], error: String(error?.message || error) }; }
+    }
+  };
 
   function context() {
     try {
