@@ -80,10 +80,13 @@
     const transaction = database.transaction(STORE_NAME, "readwrite");
     const completed = transactionResult(transaction);
     const store = transaction.objectStore(STORE_NAME);
-    for (const row of rows) {
-      const existing = await requestResult(store.get(row.idempotency_key));
-      if (!existing) store.put(row);
-    }
+    const keysRequest = store.getAllKeys();
+    keysRequest.onsuccess = () => {
+      const existingKeys = new Set(keysRequest.result);
+      for (const row of rows) {
+        if (!existingKeys.has(row.idempotency_key)) store.put(row);
+      }
+    };
     await completed;
     localStorage.removeItem(LEGACY_KEY);
   }
@@ -117,8 +120,10 @@
       const transaction = status.database.transaction(STORE_NAME, "readwrite");
       const completed = transactionResult(transaction);
       const store = transaction.objectStore(STORE_NAME);
-      const existing = await requestResult(store.get(item.idempotency_key));
-      if (!existing) store.add(item);
+      const existingRequest = store.get(item.idempotency_key);
+      existingRequest.onsuccess = () => {
+        if (!existingRequest.result) store.add(item);
+      };
       await completed;
       return true;
     } catch {
