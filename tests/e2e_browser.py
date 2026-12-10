@@ -764,7 +764,7 @@ def main():
                 mobile_page.goto(BASE_URL, wait_until="networkidle")
                 mobile_page.get_by_label("Empresa / Código").fill("tiger")
                 mobile_page.locator("#login-form input[name='username']").fill("admin")
-                mobile_page.get_by_label("Senha").fill("E2E-Password-2026!")
+                mobile_page.locator("#login-form input[name='password']").fill("E2E-Password-2026!")
                 mobile_page.get_by_role("button", name="Entrar").click()
                 mobile_page.locator("#context-panel").wait_for(state="visible")
                 mobile_page.locator("#context-branch").select_option(label="01 · Matriz")
