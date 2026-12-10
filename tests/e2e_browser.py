@@ -826,7 +826,7 @@ def main():
                     legacyRemoved: localStorage.getItem("autogestao_pos_offline_queue_v1") === null
                   };
                 }""")
-                assert migration_state["ok"] and migration_state["count"] == 2 and migration_state["migrated"] and migration_state["preserved"] and migration_state["legacyRemoved"], (
+                assert migration_state["ok"] and migration_state["count"] == 2 and migration_state["migrated"] and migration_state["firstLegacyDuplicatePreserved"] and migration_state["preserved"] and migration_state["legacyRemoved"], (
                   f"A migração da fila antiga não foi concluída corretamente: {migration_state!r}"
                 )
                 mobile_page.evaluate("""async () => {
