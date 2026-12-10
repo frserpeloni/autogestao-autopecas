@@ -163,8 +163,8 @@
     if (changingContext) {
       const offlineQueue = await window.AutogestaoOfflineStore.list();
       if (!offlineQueue.ok) {
-        notice("O armazenamento local de vendas está indisponível. A troca foi bloqueada para preservar os dados.", true);
-        document.querySelector("#context-result").textContent = offlineQueue.error || "Não foi possível verificar a fila de vendas. Preserve este dispositivo até a análise dos dados.";
+        notice("A fila local de vendas está ilegível ou indisponível. A troca foi bloqueada para preservar os dados.", true);
+        document.querySelector("#context-result").textContent = "O registro local de vendas não pode ser lido. Não troque de filial ou PDV neste dispositivo até a análise dos dados.";
         return;
       }
       if (offlineQueue.items.length) {
