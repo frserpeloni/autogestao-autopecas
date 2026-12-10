@@ -840,6 +840,33 @@ def main():
                     "A venda sincronizada deve baixar uma unidade no estoque. "
                     f"Saldo retornado: {stock_after_sync!r}"
                 )
+
+                # Dados locais ilegíveis devem ser preservados, bloquear sincronização
+                # e impedir a troca de filial/PDV.
+                mobile_page.evaluate("""() => {
+                  localStorage.setItem("autogestao_pos_offline_queue_v1", "{registro-corrompido");
+                  window.dispatchEvent(new Event("online"));
+                }""")
+                mobile_page.locator("#pos-offline-queue").wait_for(state="visible")
+                assert "fila de vendas ilegível" in mobile_page.locator("#pos-offline-count").inner_text().lower()
+                assert mobile_page.locator("#pos-offline-sync").is_disabled()
+                mobile_page.get_by_role("button", name="Trocar filial / PDV").click()
+                mobile_page.locator("#context-panel").wait_for(state="visible")
+                mobile_page.locator("#context-pos").evaluate("""(select) => {
+                  const option = document.createElement("option");
+                  option.value = String(Number(select.value) + 999999);
+                  option.textContent = "PDV alternativo de teste";
+                  select.append(option);
+                }""")
+                corrupt_target = mobile_page.locator("#context-pos").locator("option").last.get_attribute("value")
+                mobile_page.locator("#context-pos").select_option(corrupt_target)
+                mobile_page.get_by_role("button", name="Entrar no PDV").click()
+                mobile_page.get_by_text(
+                  "O registro local de vendas não pode ser lido. Não troque de filial ou PDV neste dispositivo até a análise dos dados."
+                ).wait_for()
+                assert mobile_page.evaluate(
+                  "localStorage.getItem('autogestao_pos_offline_queue_v1')"
+                ) == "{registro-corrompido", "A fila ilegível deve permanecer preservada."
                 assert not mobile_errors, f"Erros JavaScript no PDV Android: {mobile_errors!r}"
                 mobile_page.close()
                 browser.close()
