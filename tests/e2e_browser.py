@@ -168,6 +168,45 @@ def main():
             wait_for_server(server)
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
+
+                # Abertura bloqueada seguida de sucesso tardio não pode publicar
+                # uma conexão órfã nem deixar o armazenamento em estado inconsistente.
+                recovery_page = browser.new_page()
+                recovery_page.set_content("<html><body>IndexedDB recovery test</body></html>")
+                offline_store_source = (ROOT / "frontend" / "offline-store.js").read_text(encoding="utf-8")
+                recovery_page.evaluate("""() => {
+                  const originalOpen = indexedDB.open.bind(indexedDB);
+                  const request = {};
+                  indexedDB.open = () => request;
+                  window.__lateOpenRequest = request;
+                  window.__originalIndexedDbOpen = originalOpen;
+                }""")
+                recovery_page.add_script_tag(content=offline_store_source)
+                late_open_state = recovery_page.evaluate("""async () => {
+                  const pending = window.AutogestaoOfflineStore.list();
+                  const request = window.__lateOpenRequest;
+                  request.error = new DOMException("Abertura bloqueada", "InvalidStateError");
+                  request.onblocked();
+                  const failed = await pending;
+                  let closed = false;
+                  request.result = {
+                    objectStoreNames: {contains: () => true},
+                    close: () => { closed = true; }
+                  };
+                  request.onsuccess();
+                  return {
+                    failed: failed.ok === false,
+                    errorMentionsBlocked: failed.error.includes("bloqueada"),
+                    lateConnectionClosed: closed
+                  };
+                }""")
+                assert late_open_state == {
+                    "failed": True,
+                    "errorMentionsBlocked": True,
+                    "lateConnectionClosed": True
+                }, f"A abertura tardia do IndexedDB não foi descartada: {late_open_state!r}"
+                recovery_page.close()
+
                 page = browser.new_page()
                 page_errors = []
                 api_events = []
