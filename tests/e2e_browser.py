@@ -791,51 +791,43 @@ def main():
                 # Migração compatível da fila antiga: importa registros válidos,
                 # não sobrescreve uma chave já gravada no IndexedDB e remove a
                 # chave antiga somente após a transação ser confirmada.
-                mobile_page.evaluate("""() => {
-                  const rows = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
+                mobile_page.evaluate("""async () => {
+                  const saved = await window.AutogestaoOfflineStore.list();
+                  const context = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
                   const legacy = {
                     idempotency_key: "legacy-migrated-test-001",
                     register_id: 1,
-                    branch_id: rows.branch_id,
-                    pos_id: rows.pos_id,
+                    branch_id: context.branch_id,
+                    pos_id: context.pos_id,
                     payload: {idempotency_key: "legacy-migrated-test-001", register_id: 1, items: [], payments: []},
                     total: 1,
                     created_at: new Date().toISOString(),
                     status: "pending",
                     error: null
                   };
-                  const existing = {
-                    idempotency_key: "pos-preserve-existing-test",
-                    register_id: 1,
-                    branch_id: rows.branch_id,
-                    pos_id: rows.pos_id,
-                    payload: {idempotency_key: "pos-preserve-existing-test", register_id: 1, items: [], payments: []},
-                    total: 999,
-                    created_at: new Date().toISOString(),
-                    status: "pending",
-                    error: null
-                  };
-                  localStorage.setItem("autogestao_pos_offline_queue_v1", JSON.stringify([legacy, existing]));
+                  const duplicate = {...saved.items[0], total: 999};
+                  localStorage.setItem("autogestao_pos_offline_queue_v1", JSON.stringify([legacy, duplicate]));
                 }""")
-                # A linha artificial de preservação usa uma chave já existente no
-                # banco somente no teste dedicado abaixo, sem interferir na venda real.
+                # A migração importa a nova linha e preserva o registro já gravado
+                # no IndexedDB, mesmo quando a cópia antiga contém o mesmo ID.
                 mobile_page.reload()
                 mobile_page.locator("#pos-offline-queue").wait_for(state="visible")
                 migration_state = mobile_page.evaluate("""async () => {
                   const result = await window.AutogestaoOfflineStore.list();
+                  const original = result.items.find(item => item.idempotency_key !== "legacy-migrated-test-001");
                   return {
                     ok: result.ok,
                     count: result.items.length,
                     migrated: result.items.some(item => item.idempotency_key === "legacy-migrated-test-001"),
+                    preserved: original && original.total === 20,
                     legacyRemoved: localStorage.getItem("autogestao_pos_offline_queue_v1") === null
                   };
                 }""")
-                assert migration_state["ok"] and migration_state["count"] == 2 and migration_state["migrated"] and migration_state["legacyRemoved"], (
+                assert migration_state["ok"] and migration_state["count"] == 2 and migration_state["migrated"] and migration_state["preserved"] and migration_state["legacyRemoved"], (
                   f"A migração da fila antiga não foi concluída corretamente: {migration_state!r}"
                 )
                 mobile_page.evaluate("""async () => {
                   await window.AutogestaoOfflineStore.remove("legacy-migrated-test-001");
-                  await window.AutogestaoOfflineStore.remove("pos-preserve-existing-test");
                 }""")
                 # Uma venda pendente deve impedir a troca de filial/PDV.
                 original_context = mobile_page.evaluate("""() => ({
