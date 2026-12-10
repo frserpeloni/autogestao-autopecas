@@ -766,6 +766,28 @@ def main():
                 }""")
                 assert queued_payload, "A venda offline deve preservar payload, pagamento e status pendente."
                 mobile_page.unroute("**/api/sales")
+
+                # HTTP 503 é temporário: preservar a venda na fila para nova tentativa.
+                mobile_page.route(
+                    "**/api/sales",
+                    lambda route: route.fulfill(
+                        status=503,
+                        content_type="application/json",
+                        body='{"detail":"Serviço temporariamente indisponível."}',
+                    ),
+                )
+                mobile_page.locator("#pos-offline-sync").click()
+                mobile_page.get_by_text(
+                    "Falha temporária. A venda permanece pendente para nova tentativa."
+                ).wait_for()
+                retry_state = mobile_page.evaluate("""() => {
+                  const rows = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]");
+                  return rows.length === 1 && rows[0].status === "pending"
+                    && rows[0].error.includes("HTTP 503");
+                }""")
+                assert retry_state, "HTTP 503 deve manter a venda pendente e preservar seu registro."
+
+                mobile_page.unroute("**/api/sales")
                 mobile_page.locator("#pos-offline-sync").click()
                 mobile_page.get_by_text("Venda #3 sincronizada. Total: R$ 20,00.").wait_for()
                 mobile_page.locator("#pos-offline-queue").wait_for(state="hidden")
