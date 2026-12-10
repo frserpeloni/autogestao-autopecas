@@ -738,7 +738,36 @@ def main():
                 assert "Total: R$ 20,00" in normalized_receipt_text
                 receipt_popup.close()
 
-                assert "Saldo: 10.000 UN" in mobile_page.locator("#stock-result").inner_text()
+                # Venda offline: a falha real de transporte deve guardar o payload
+                # no dispositivo e sincronizá-lo no mesmo caixa sem duplicidade.
+                mobile_page.locator("#pos-product-search").fill("Produto E2E")
+                mobile_page.locator("#pos-add-form button").click()
+                mobile_page.get_by_text("Produto adicionado ao carrinho.").wait_for()
+                mobile_page.get_by_role("button", name="FINALIZAR VENDA").click()
+                offline_payment = mobile_page.locator("#pos-payment-rows .pos-payment-row").first
+                offline_payment.locator("[name=method]").select_option("PIX")
+                offline_payment.locator("[name=amount]").fill("20.00")
+                mobile_page.route("**/api/sales", lambda route: route.abort())
+                mobile_page.get_by_role("button", name="Confirmar pagamento").click()
+                mobile_page.get_by_text("Venda salva neste dispositivo. Aguardando sincronização.").wait_for()
+                mobile_page.locator("#pos-offline-queue").wait_for(state="visible")
+                assert "1 venda(s) aguardando sincronização" in mobile_page.locator("#pos-offline-count").inner_text()
+                queued_payload = mobile_page.evaluate("""() => {
+                  const rows = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]");
+                  return rows.length === 1 && rows[0].status === "pending"
+                    && rows[0].payload.items.length === 1
+                    && rows[0].payload.payments[0].amount === "20.00";
+                }""")
+                assert queued_payload, "A venda offline deve preservar payload, pagamento e status pendente."
+                mobile_page.unroute("**/api/sales")
+                mobile_page.locator("#pos-offline-sync").click()
+                mobile_page.get_by_text("Venda #3 sincronizada. Total: R$ 20,00.").wait_for()
+                mobile_page.locator("#pos-offline-queue").wait_for(state="hidden")
+                assert mobile_page.evaluate(
+                    "localStorage.getItem('autogestao_pos_offline_queue_v1')"
+                ) in (None, "[]"), "A fila deve remover a venda após sincronização confirmada."
+
+                assert "Saldo: 9.000 UN" in mobile_page.locator("#stock-result").inner_text()
                 assert not mobile_errors, f"Erros JavaScript no PDV Android: {mobile_errors!r}"
                 mobile_page.close()
                 browser.close()
