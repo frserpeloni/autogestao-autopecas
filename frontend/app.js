@@ -3,71 +3,82 @@ const $=s=>document.querySelector(s);
 const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.__autogestaoPermissions.includes(code);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
 async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok){const detail=data.detail;const message=typeof detail==="string"?detail:(detail&&typeof detail==="object"?(detail.message||JSON.stringify(detail)):"Falha na operação ("+r.status+")");const error=new Error(message);error.status=r.status;throw error}return data}
-const POS_OFFLINE_QUEUE_KEY="autogestao_pos_offline_queue_v1";
-function offlineQueueCorrupt(){
- const raw=localStorage.getItem(POS_OFFLINE_QUEUE_KEY);
- if(raw===null||raw==="")return false;
- try{return !Array.isArray(JSON.parse(raw));}catch{return true;}
-}
-function readOfflineSales(){
- if(offlineQueueCorrupt())return [];
- try{const value=JSON.parse(localStorage.getItem(POS_OFFLINE_QUEUE_KEY)||"[]");return Array.isArray(value)?value:[];}catch{return [];}
-}
-function writeOfflineSales(items){
- try{localStorage.setItem(POS_OFFLINE_QUEUE_KEY,JSON.stringify(items));return true;}catch{return false;}
-}
 function offlineContext(){
  try{const value=JSON.parse(localStorage.getItem("autogestao_context")||"{}");return {branch_id:Number(value.branch_id),pos_id:Number(value.pos_id)};}catch{return {branch_id:0,pos_id:0};}
 }
 function isNetworkFailure(error){return !navigator.onLine||error instanceof TypeError;}
 function isRetryableServerFailure(error){return [408,425,429].includes(error?.status)||Number(error?.status)>=500;}
-function renderOfflineSales(){
- const items=readOfflineSales(),corrupt=offlineQueueCorrupt(),panel=$("#pos-offline-queue");
+async function renderOfflineSales(){
+ const panel=$("#pos-offline-queue");
  if(!panel)return;
+ const result=await window.AutogestaoOfflineStore.list();
+ const items=result.items||[],corrupt=!result.ok;
  panel.classList.toggle("hidden",items.length===0&&!corrupt);
- $("#pos-offline-count").textContent=corrupt?"ERRO: fila de vendas ilegível. Não troque de filial ou PDV.":items.length+" venda(s) aguardando sincronização";
- $("#pos-offline-list").innerHTML=corrupt?"<li>Os dados locais não foram alterados. Preserve este dispositivo e solicite análise antes de continuar.</li>":items.map(item=>'<li>Venda de '+new Date(item.created_at).toLocaleString("pt-BR")+' · Caixa #'+esc(item.register_id)+' · '+money(item.total)+' · '+esc(item.status==="blocked"?(item.error||"Revisão necessária"):"Pendente")+'</li>').join("");
+ $("#pos-offline-count").textContent=corrupt?"ERRO: armazenamento local indisponível. Não troque de filial ou PDV.":items.length+" venda(s) aguardando sincronização";
+ $("#pos-offline-list").innerHTML=corrupt?"<li>"+esc(result.error||"Os dados locais não foram alterados. Preserve este dispositivo e solicite análise antes de continuar.")+"</li>":items.map(item=>'<li>Venda de '+new Date(item.created_at).toLocaleString("pt-BR")+' · Caixa #'+esc(item.register_id)+' · '+money(item.total)+' · '+esc(item.status==="blocked"?(item.error||"Revisão necessária"):"Pendente")+'</li>').join("");
  $("#pos-offline-sync").disabled=corrupt||!navigator.onLine||items.length===0;
 }
 async function queueOfflineSale(body,total){
  const context=offlineContext();
  if(!context.branch_id||!context.pos_id)return false;
- const items=readOfflineSales();
- if(items.some(item=>item.idempotency_key===body.idempotency_key))return true;
- items.push({idempotency_key:body.idempotency_key,register_id:body.register_id,branch_id:context.branch_id,pos_id:context.pos_id,payload:body,total,created_at:new Date().toISOString(),status:"pending",error:null});
- if(!writeOfflineSales(items))return false;
- renderOfflineSales();return true;
+ const current=await window.AutogestaoOfflineStore.list();
+ if(!current.ok)return false;
+ if(current.items.some(item=>item.idempotency_key===body.idempotency_key))return true;
+ const saved=await window.AutogestaoOfflineStore.add({
+  idempotency_key:body.idempotency_key,register_id:body.register_id,
+  branch_id:context.branch_id,pos_id:context.pos_id,payload:body,total,
+  created_at:new Date().toISOString(),status:"pending",error:null
+ });
+ if(!saved)return false;
+ await renderOfflineSales();
+ return true;
 }
 async function syncOfflineSales(){
- if(offlineQueueCorrupt()){notice("A fila local de vendas está ilegível. Sincronização bloqueada para preservar os dados.",true);renderOfflineSales();return;}
+ const stored=await window.AutogestaoOfflineStore.list();
+ if(!stored.ok){notice("O armazenamento local de vendas está indisponível. Sincronização bloqueada para preservar os dados.",true);await renderOfflineSales();return;}
  if(!navigator.onLine){notice("Sem conexão. As vendas continuam guardadas neste dispositivo.",true);return;}
- const currentContext=offlineContext(),items=readOfflineSales();
- if(!items.length){renderOfflineSales();return;}
+ const currentContext=offlineContext(),items=stored.items;
+ if(!items.length){await renderOfflineSales();return;}
  for(const item of items){
   if(item.status==="blocked")continue;
   if(item.branch_id!==currentContext.branch_id||item.pos_id!==currentContext.pos_id){
-   item.status="blocked";item.error="Filial ou PDV diferente do registro original.";writeOfflineSales(items);continue;
+   item.status="blocked";item.error="Filial ou PDV diferente do registro original.";
+   if(!await window.AutogestaoOfflineStore.update(item)){notice("Falha ao atualizar a fila local. Os registros foram preservados.",true);break;}
+   continue;
   }
   if(item.register_id!==state.registerId||!state.registerId){
-   item.status="blocked";item.error="O caixa original não está aberto neste dispositivo.";writeOfflineSales(items);continue;
+   item.status="blocked";item.error="O caixa original não está aberto neste dispositivo.";
+   if(!await window.AutogestaoOfflineStore.update(item)){notice("Falha ao atualizar a fila local. Os registros foram preservados.",true);break;}
+   continue;
   }
-  item.status="syncing";item.error=null;writeOfflineSales(items);renderOfflineSales();
+  item.status="syncing";item.error=null;
+  if(!await window.AutogestaoOfflineStore.update(item)){notice("Falha ao atualizar a fila local. A sincronização foi interrompida.",true);break;}
+  await renderOfflineSales();
   try{
    const sale=await api("/api/sales",{method:"POST",body:JSON.stringify(item.payload)});
-   writeOfflineSales(items.filter(entry=>entry.idempotency_key!==item.idempotency_key));
+   if(!await window.AutogestaoOfflineStore.remove(item.idempotency_key)){
+    notice("Venda confirmada pelo servidor, mas não foi possível atualizar a fila local. A próxima tentativa usará a mesma chave de segurança.",true);
+    break;
+   }
    $("#pos-result").textContent="Venda #"+sale.id+" sincronizada. Total: "+money(sale.total)+".";
   }catch(error){
-   if(isNetworkFailure(error)||isRetryableServerFailure(error)){item.status="pending";item.error=isNetworkFailure(error)?"Sem conexão. Nova tentativa necessária.":"Servidor temporariamente indisponível (HTTP "+error.status+"). Nova tentativa necessária.";writeOfflineSales(items);notice("Falha temporária. A venda permanece pendente para nova tentativa.",true);break;}
-   item.status="blocked";item.error=error.message||"Falha ao sincronizar.";writeOfflineSales(items);
+   if(isNetworkFailure(error)||isRetryableServerFailure(error)){
+    item.status="pending";item.error=isNetworkFailure(error)?"Sem conexão. Nova tentativa necessária.":"Servidor temporariamente indisponível (HTTP "+error.status+"). Nova tentativa necessária.";
+    if(!await window.AutogestaoOfflineStore.update(item)){notice("Falha temporária e falha ao atualizar a fila local. Preserve este dispositivo.",true);break;}
+    notice("Falha temporária. A venda permanece pendente para nova tentativa.",true);
+    break;
+   }
+   item.status="blocked";item.error=error.message||"Falha ao sincronizar.";
+   if(!await window.AutogestaoOfflineStore.update(item)){notice("Falha ao registrar o bloqueio da venda. Preserve este dispositivo.",true);break;}
   }
-  renderOfflineSales();
+  await renderOfflineSales();
  }
- renderOfflineSales();
+ await renderOfflineSales();
 }
 $("#pos-offline-sync")?.addEventListener("click",syncOfflineSales);
-window.addEventListener("online",renderOfflineSales);
-window.addEventListener("offline",renderOfflineSales);
-renderOfflineSales();
+window.addEventListener("online",()=>{void renderOfflineSales();});
+window.addEventListener("offline",()=>{void renderOfflineSales();});
+void renderOfflineSales();
 
 function showApp(on){$("#login-panel").classList.toggle("hidden",on);$("#app-panel").classList.toggle("hidden",!on);$("#logout").classList.toggle("hidden",!on)}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
