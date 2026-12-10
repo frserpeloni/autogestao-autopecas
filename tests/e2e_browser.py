@@ -205,6 +205,37 @@ def main():
                     "errorMentionsBlocked": True,
                     "lateConnectionClosed": True
                 }, f"A abertura tardia do IndexedDB não foi descartada: {late_open_state!r}"
+                # Falha na primeira abertura deve liberar databasePromise para retry.
+                recovery_page.evaluate("""() => {
+                  indexedDB.open = window.__originalIndexedDbOpen;
+                  const originalOpen = indexedDB.open.bind(indexedDB);
+                  const failedRequest = {};
+                  let attempts = 0;
+                  indexedDB.open = (...args) => {
+                    attempts += 1;
+                    if (attempts === 1) return failedRequest;
+                    return originalOpen(...args);
+                  };
+                  window.__retryOpenState = {originalOpen, failedRequest, get attempts() { return attempts; }};
+                }""")
+                failed_open_state = recovery_page.evaluate("""async () => {
+                  const pending = window.AutogestaoOfflineStore.list();
+                  window.__retryOpenState.failedRequest.error = new DOMException(
+                    "Falha simulada de abertura", "UnknownError"
+                  );
+                  window.__retryOpenState.failedRequest.onerror();
+                  const failed = await pending;
+                  const retry = await window.AutogestaoOfflineStore.list();
+                  return {
+                    firstAttemptFailed: failed.ok === false,
+                    retrySucceeded: retry.ok === true,
+                    attempts: window.__retryOpenState.attempts,
+                    retryError: retry.error
+                  };
+                }""")
+                assert failed_open_state["firstAttemptFailed"] and failed_open_state["retrySucceeded"] and failed_open_state["attempts"] == 2, (
+                    f"A falha de abertura impediu a nova tentativa do IndexedDB: {failed_open_state!r}"
+                )
                 recovery_page.close()
 
                 page = browser.new_page()
