@@ -756,10 +756,10 @@ def main():
                 mobile_page.route("**/api/sales", lambda route: route.abort())
                 # Falha de armazenamento local: não limpar o carrinho nem perder a venda.
                 mobile_page.evaluate("""() => {
-                  window.__originalStorageSetItem = Storage.prototype.setItem;
-                  Storage.prototype.setItem = function(key, value) {
-                    if (key === "autogestao_pos_offline_queue_v1") throw new DOMException("Quota excedida", "QuotaExceededError");
-                    return window.__originalStorageSetItem.call(this, key, value);
+                  window.__originalIndexedDbTransaction = IDBDatabase.prototype.transaction;
+                  IDBDatabase.prototype.transaction = function(storeNames, mode, options) {
+                    if (mode === "readwrite") throw new DOMException("Quota excedida", "QuotaExceededError");
+                    return window.__originalIndexedDbTransaction.call(this, storeNames, mode, options);
                   };
                 }""")
                 mobile_page.get_by_role("button", name="Confirmar pagamento").click()
@@ -767,24 +767,69 @@ def main():
                 assert "Produto E2E" in mobile_page.locator("#pos-cart").inner_text(), (
                   "Falha ao persistir a fila não deve limpar o carrinho nem descartar a venda."
                 )
-                assert mobile_page.evaluate("localStorage.getItem('autogestao_pos_offline_queue_v1')") is None, (
-                  "A falha simulada de armazenamento não deve gravar uma fila parcial."
-                )
+                failed_queue_state = mobile_page.evaluate("""async () => {
+                  const result = await window.AutogestaoOfflineStore.list();
+                  return result.ok && result.items.length === 0;
+                }""")
+                assert failed_queue_state, "A falha simulada no IndexedDB não deve gravar uma fila parcial."
                 mobile_page.evaluate("""() => {
-                  Storage.prototype.setItem = window.__originalStorageSetItem;
-                  delete window.__originalStorageSetItem;
+                  IDBDatabase.prototype.transaction = window.__originalIndexedDbTransaction;
+                  delete window.__originalIndexedDbTransaction;
                 }""")
                 mobile_page.get_by_role("button", name="Confirmar pagamento").click()
                 mobile_page.get_by_text("Venda salva neste dispositivo. Aguardando sincronização.").wait_for()
                 mobile_page.locator("#pos-offline-queue").wait_for(state="visible")
                 assert "1 venda(s) aguardando sincronização" in mobile_page.locator("#pos-offline-count").inner_text()
-                queued_payload = mobile_page.evaluate("""() => {
-                  const rows = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]");
-                  return rows.length === 1 && rows[0].status === "pending"
+                queued_payload = mobile_page.evaluate("""async () => {
+                  const result = await window.AutogestaoOfflineStore.list();
+                  const rows = result.items;
+                  return result.ok && rows.length === 1 && rows[0].status === "pending"
                     && rows[0].payload.items.length === 1
                     && rows[0].payload.payments[0].amount === "20.00";
                 }""")
                 assert queued_payload, "A venda offline deve preservar payload, pagamento e status pendente."
+
+                # Migração compatível da fila antiga: importa registros válidos,
+                # não sobrescreve uma chave já gravada no IndexedDB e remove a
+                # chave antiga somente após a transação ser confirmada.
+                mobile_page.evaluate("""async () => {
+                  const saved = await window.AutogestaoOfflineStore.list();
+                  const context = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
+                  const legacy = {
+                    idempotency_key: "legacy-migrated-test-001",
+                    register_id: 1,
+                    branch_id: context.branch_id,
+                    pos_id: context.pos_id,
+                    payload: {idempotency_key: "legacy-migrated-test-001", register_id: 1, items: [], payments: []},
+                    total: 1,
+                    created_at: new Date().toISOString(),
+                    status: "pending",
+                    error: null
+                  };
+                  const duplicate = {...saved.items[0], total: 999};
+                  localStorage.setItem("autogestao_pos_offline_queue_v1", JSON.stringify([legacy, duplicate]));
+                }""")
+                # A migração importa a nova linha e preserva o registro já gravado
+                # no IndexedDB, mesmo quando a cópia antiga contém o mesmo ID.
+                mobile_page.reload()
+                mobile_page.locator("#pos-offline-queue").wait_for(state="visible")
+                migration_state = mobile_page.evaluate("""async () => {
+                  const result = await window.AutogestaoOfflineStore.list();
+                  const original = result.items.find(item => item.idempotency_key !== "legacy-migrated-test-001");
+                  return {
+                    ok: result.ok,
+                    count: result.items.length,
+                    migrated: result.items.some(item => item.idempotency_key === "legacy-migrated-test-001"),
+                    preserved: original && original.total === 20,
+                    legacyRemoved: localStorage.getItem("autogestao_pos_offline_queue_v1") === null
+                  };
+                }""")
+                assert migration_state["ok"] and migration_state["count"] == 2 and migration_state["migrated"] and migration_state["preserved"] and migration_state["legacyRemoved"], (
+                  f"A migração da fila antiga não foi concluída corretamente: {migration_state!r}"
+                )
+                mobile_page.evaluate("""async () => {
+                  await window.AutogestaoOfflineStore.remove("legacy-migrated-test-001");
+                }""")
                 # Uma venda pendente deve impedir a troca de filial/PDV.
                 original_context = mobile_page.evaluate("""() => ({
                   branch: localStorage.getItem("autogestao_context")
@@ -806,21 +851,21 @@ def main():
                   "Há vendas pendentes vinculadas ao caixa original. A troca foi bloqueada para preservar os registros e permitir a sincronização no contexto correto."
                 ).wait_for()
                 assert mobile_page.evaluate(
-                  "JSON.parse(localStorage.getItem('autogestao_pos_offline_queue_v1') || '[]').length"
+                  "window.AutogestaoOfflineStore.list().then(result => result.items.length)"
                 ) == 1, "A tentativa de troca não deve remover a venda pendente."
                 mobile_page.locator("#context-pos").select_option(str(original_context["pos"]))
                 mobile_page.get_by_role("button", name="Entrar no PDV").click()
                 mobile_page.locator("#app-panel").wait_for(state="visible")
                 assert mobile_page.evaluate(
-                  "JSON.parse(localStorage.getItem('autogestao_pos_offline_queue_v1') || '[]').length"
+                  "window.AutogestaoOfflineStore.list().then(result => result.items.length)"
                 ) == 1, "Retornar ao contexto original deve preservar a fila offline."
                 # Recarregar a sessão operacional garante que o caixa atual seja
                 # consultado novamente antes de testar a nova tentativa da fila.
                 mobile_page.reload()
                 mobile_page.locator("#pos-offline-sync").wait_for(state="visible")
-                mobile_page.wait_for_function("""() => {
-                  const rows = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]");
-                  return rows.length === 1 && rows[0].status === "pending";
+                mobile_page.wait_for_function("""async () => {
+                  const result = await window.AutogestaoOfflineStore.list();
+                  return result.ok && result.items.length === 1 && result.items[0].status === "pending";
                 }""")
                 assert not mobile_page.locator("#pos-offline-sync").is_disabled(), (
                   "A sincronização deve estar habilitada no contexto original após recarregar a sessão."
@@ -840,9 +885,10 @@ def main():
                 mobile_page.get_by_text(
                     "Falha temporária. A venda permanece pendente para nova tentativa."
                 ).wait_for()
-                retry_state = mobile_page.evaluate("""() => {
-                  const rows = JSON.parse(localStorage.getItem("autogestao_pos_offline_queue_v1") || "[]");
-                  return rows.length === 1 && rows[0].status === "pending"
+                retry_state = mobile_page.evaluate("""async () => {
+                  const result = await window.AutogestaoOfflineStore.list();
+                  const rows = result.items;
+                  return result.ok && rows.length === 1 && rows[0].status === "pending"
                     && rows[0].error.includes("HTTP 503");
                 }""")
                 assert retry_state, "HTTP 503 deve manter a venda pendente e preservar seu registro."
@@ -852,8 +898,8 @@ def main():
                 mobile_page.get_by_text("Venda #3 sincronizada. Total: R$ 20,00.").wait_for()
                 mobile_page.locator("#pos-offline-queue").wait_for(state="hidden")
                 assert mobile_page.evaluate(
-                    "localStorage.getItem('autogestao_pos_offline_queue_v1')"
-                ) in (None, "[]"), "A fila deve remover a venda após sincronização confirmada."
+                    "window.AutogestaoOfflineStore.list().then(result => result.ok && result.items.length === 0)"
+                ), "A fila deve remover a venda após sincronização confirmada."
 
                 stock_after_sync = mobile_page.evaluate("""async () => {
                   const token = localStorage.getItem("autogestao_token");
