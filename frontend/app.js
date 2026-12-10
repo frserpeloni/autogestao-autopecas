@@ -502,3 +502,140 @@ $("#payables-list").addEventListener("click",async e=>{
  }
 });
 
+
+
+let selectedManualSaleId = null;
+function canUseDiversos() {
+  return hasPermission("manual_sale.enter") || hasPermission("manual_sale.form.create") || hasPermission("manual_sale.reconcile");
+}
+function updateDiversosAccess() {
+  const button = document.querySelector('nav button[data-tab="diversos"]');
+  if (button) button.classList.toggle("hidden", !canUseDiversos());
+  const entry = $("#diversos-entry-form");
+  if (entry) entry.classList.toggle("hidden", !hasPermission("manual_sale.enter"));
+  const refreshButton = $("#diversos-refresh");
+  if (refreshButton) refreshButton.classList.toggle("hidden", !hasPermission("manual_sale.form.create"));
+  if (!hasPermission("manual_sale.reconcile")) $("#diversos-reconcile-panel").classList.add("hidden");
+}
+function addDiversosItemRow() {
+  const row = document.createElement("div");
+  row.className = "form-grid diversos-item-row";
+  const options = state.products.map(p => '<option value="'+p.id+'">'+esc(p.sku+' · '+p.description)+' · '+money(p.sale_price)+'</option>').join("");
+  row.innerHTML = '<label>Produto<select name="product_id" required>'+options+'</select></label><label>Quantidade<input name="quantity" type="number" min="0.001" step="0.001" value="1.000" required></label><button type="button" class="secondary diversos-remove-item">Remover</button>';
+  $("#diversos-item-rows").appendChild(row);
+  row.querySelectorAll("input,select").forEach(el => {
+    el.addEventListener("input", updateDiversosTotal);
+    el.addEventListener("change", updateDiversosTotal);
+  });
+  updateDiversosTotal();
+}
+function updateDiversosTotal() {
+  let total = 0;
+  document.querySelectorAll("#diversos-item-rows .diversos-item-row").forEach(row => {
+    const id = Number(row.querySelector('[name="product_id"]').value);
+    const quantity = Number(row.querySelector('[name="quantity"]').value || 0);
+    const product = state.products.find(p => p.id === id);
+    if (product && Number.isFinite(quantity) && quantity > 0) total += quantity * Number(product.sale_price || 0);
+  });
+  $("#diversos-reconcile-total").textContent = "Total identificado: " + money(total);
+  const original = Number($("#diversos-original-amount").dataset.amount || 0);
+  $("#diversos-owner-authorization").classList.toggle("hidden", Math.round(total*100) === Math.round(original*100));
+}
+async function loadManualSales() {
+  updateDiversosAccess();
+  if (!hasPermission("manual_sale.form.create")) {
+    $("#diversos-pending-list").innerHTML = '<tr><td colspan="7">Seu perfil não tem permissão para consultar lançamentos pendentes.</td></tr>';
+    return;
+  }
+  try {
+    const rows = await api("/api/manual-sales?status=PENDING_IDENTIFICATION");
+    $("#diversos-pending-list").innerHTML = rows.map(item =>
+      '<tr><td>#'+item.id+'</td><td>'+salesDateTime(item.created_at)+'</td><td>'+esc(item.operator)+'</td><td>#'+item.register_id+'</td><td>'+money(item.amount)+'</td><td>Pendente</td><td>'+(hasPermission("manual_sale.reconcile")?'<button type="button" data-diversos-reconcile="'+item.id+'">Identificar</button>':"Sem autorização")+'</td></tr>'
+    ).join("") || '<tr><td colspan="7">Nenhuma venda DIVERSOS pendente.</td></tr>';
+  } catch (error) {
+    $("#diversos-pending-list").innerHTML = '<tr><td colspan="7">'+esc(error.message)+'</td></tr>';
+  }
+}
+$("#diversos-entry-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!state.registerId) { $("#diversos-entry-result").textContent = "Abra o caixa antes de registrar DIVERSOS."; return; }
+  const amount = Number(new FormData(event.target).get("amount"));
+  if (!Number.isFinite(amount) || amount <= 0) { $("#diversos-entry-result").textContent = "Informe um valor válido."; return; }
+  const key = "diversos-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()+"-"+Math.random().toString(36).slice(2));
+  const button = event.target.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const result = await api("/api/manual-sales", {method:"POST", body:JSON.stringify({idempotency_key:key,amount:amount.toFixed(2)})});
+    event.target.reset();
+    $("#diversos-entry-result").textContent = "Lançamento #"+result.id+" registrado por "+money(result.amount)+". A identificação fica pendente.";
+    if (hasPermission("manual_sale.form.create")) await loadManualSales();
+  } catch (error) {
+    $("#diversos-entry-result").textContent = error.message;
+  } finally { button.disabled = false; }
+});
+$("#diversos-refresh").addEventListener("click", loadManualSales);
+$("#diversos-add-item").addEventListener("click", addDiversosItemRow);
+$("#diversos-item-rows").addEventListener("click", event => {
+  const button = event.target.closest(".diversos-remove-item");
+  if (!button) return;
+  button.closest(".diversos-item-row").remove();
+  updateDiversosTotal();
+});
+$("#diversos-pending-list").addEventListener("click", async event => {
+  const button = event.target.closest("[data-diversos-reconcile]");
+  if (!button || !hasPermission("manual_sale.reconcile")) return;
+  try {
+    const rows = await api("/api/manual-sales?status=PENDING_IDENTIFICATION");
+    const record = rows.find(item => item.id === Number(button.dataset.diversosReconcile));
+    if (!record) throw new Error("Lançamento não encontrado. Atualize a lista.");
+    if (!state.products.length) await loadProducts();
+    if (!state.products.length) throw new Error("Cadastre os produtos antes de identificar esta venda.");
+    selectedManualSaleId = record.id;
+    $("#diversos-reconcile-title").textContent = "Identificar venda #"+record.id+" · Operador: "+record.operator;
+    $("#diversos-original-amount").dataset.amount = record.amount;
+    $("#diversos-original-amount").textContent = "Valor original recebido: "+money(record.amount);
+    $("#diversos-reconcile-form").reset();
+    $("#diversos-item-rows").innerHTML = "";
+    addDiversosItemRow();
+    $("#diversos-owner-authorization").classList.add("hidden");
+    $("#diversos-reconcile-panel").classList.remove("hidden");
+    $("#diversos-reconcile-panel").scrollIntoView({behavior:"smooth",block:"start"});
+  } catch (error) { notice(error.message,true); }
+});
+$("#diversos-reconcile-cancel").addEventListener("click", () => {
+  selectedManualSaleId = null;
+  $("#diversos-reconcile-panel").classList.add("hidden");
+  $("#diversos-reconcile-form").reset();
+});
+$("#diversos-reconcile-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!selectedManualSaleId) return;
+  const rows = [...document.querySelectorAll("#diversos-item-rows .diversos-item-row")];
+  if (!rows.length) { notice("Adicione ao menos um produto.",true); return; }
+  const data = formData(event.target);
+  const items = rows.map(row => ({
+    product_id:Number(row.querySelector('[name="product_id"]').value),
+    quantity:Number(row.querySelector('[name="quantity"]').value).toFixed(3)
+  }));
+  if (items.some(item => !item.product_id || Number(item.quantity) <= 0)) { notice("Confira produtos e quantidades.",true); return; }
+  const payload = {items,reason:data.reason};
+  if (data.owner_username) payload.owner_username = data.owner_username;
+  if (data.owner_password) payload.owner_password = data.owner_password;
+  const submit = event.target.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  try {
+    const result = await api("/api/manual-sales/"+selectedManualSaleId+"/reconcile", {method:"POST",body:JSON.stringify(payload)});
+    $("#diversos-entry-result").textContent = "Venda #"+result.id+" identificada. Valor original preservado: "+money(result.amount)+". Estoque atualizado após confirmação.";
+    selectedManualSaleId = null;
+    $("#diversos-reconcile-panel").classList.add("hidden");
+    event.target.reset();
+    await loadManualSales();
+    await loadProducts();
+    notice("Identificação DIVERSOS concluída e registrada no histórico.");
+  } catch (error) {
+    if (error.status === 403 && error.message.toLowerCase().includes("diferença")) {
+      $("#diversos-owner-authorization").classList.remove("hidden");
+      notice("O total identificado difere do valor recebido. Informe a autorização do proprietário.",true);
+    } else notice(error.message,true);
+  } finally { submit.disabled = false; }
+});
