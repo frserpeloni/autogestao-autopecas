@@ -738,9 +738,11 @@ def main():
                 assert "Total: R$ 20,00" in normalized_receipt_text
                 receipt_popup.close()
 
-                # Retornar explicitamente ao PDV após fechar a janela de recibo.
-                mobile_page.locator(".pos-bottom-nav button[data-pos-nav=menu]").click()
-                mobile_page.locator("#app-panel>nav button[data-tab=pos]").click()
+                # O atalho de recibo abre uma janela separada. Reativar o painel
+                # POS pelo handler de navegação antes do cenário offline.
+                mobile_page.locator('#app-panel>nav button[data-tab="pos"]').evaluate("(node) => node.click()")
+                mobile_page.locator("#tab-pos").wait_for(state="visible")
+                mobile_page.locator("#pos-product-search").wait_for(state="visible")
 
                 # Venda offline: a falha real de transporte deve guardar o payload
                 # no dispositivo e sincronizá-lo no mesmo caixa sem duplicidade.
