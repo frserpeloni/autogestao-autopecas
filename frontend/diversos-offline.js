@@ -131,7 +131,6 @@
         await update(item);
       } catch { break; }
     }
-    render();
   }
 
   async function sync() {
