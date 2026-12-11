@@ -16,13 +16,20 @@ class Handler(BaseHTTPRequestHandler):
     branch_id = 1
     pos_id = 2
     post_statuses = []
+    state_lock = threading.Lock()
 
     def log_message(self, *_args):
         pass
 
     def do_GET(self):
         if self.path == "/__test_state":
-            body = json.dumps({"post_count": len(self.__class__.posts), "completed_count": self.__class__.completed_posts, "idempotency_keys": [item.get("idempotency_key") for item in self.__class__.posts]}).encode()
+            with self.__class__.state_lock:
+                snapshot = {
+                    "post_count": len(self.__class__.posts),
+                    "completed_count": self.__class__.completed_posts,
+                    "idempotency_keys": [item.get("idempotency_key") for item in self.__class__.posts],
+                }
+            body = json.dumps(snapshot).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -53,15 +60,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-        self.__class__.posts.append(payload)
-        status = self.__class__.post_statuses.pop(0) if self.__class__.post_statuses else 201
+        with self.__class__.state_lock:
+            self.__class__.posts.append(payload)
+            status = self.__class__.post_statuses.pop(0) if self.__class__.post_statuses else 201
         body = b'{"id":91,"status":"PENDING_IDENTIFICATION"}'
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        self.__class__.completed_posts += 1
+        with self.__class__.state_lock:
+            self.__class__.completed_posts += 1
 
 
 def main():
