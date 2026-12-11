@@ -36,7 +36,19 @@
   });
   const add = item => transact("readwrite", (store, set) => {
     const request = store.get(item.idempotency_key);
-    request.onsuccess = () => { if (request.result) { set(false); return; } store.add(item); set(true); };
+    request.onsuccess = () => {
+      const existing = request.result;
+      if (existing) {
+        const sameRequest = String(existing.amount) === String(item.amount)
+          && Number(existing.register_id) === Number(item.register_id)
+          && Number(existing.branch_id) === Number(item.branch_id)
+          && Number(existing.pos_id) === Number(item.pos_id);
+        set(sameRequest ? existing : null);
+        return;
+      }
+      const write = store.add(item);
+      write.onsuccess = () => set(item);
+    };
   });
   const update = item => transact("readwrite", (store, set) => { store.put(item); set(true); });
   const remove = key => transact("readwrite", (store, set) => { store.delete(key); set(true); });
@@ -69,13 +81,14 @@
       register_id: Number(savedContext.register_id), branch_id: current.branch_id, pos_id: current.pos_id,
       created_at: new Date().toISOString(), status: "pending", error: null
     };
-    if (!item.idempotency_key || !item.amount || !await add(item)) {
-      throw new TypeError("Não foi possível confirmar a gravação local de DIVERSOS. O lançamento não foi aceito.");
+    const storedItem = item.idempotency_key && item.amount ? await add(item) : null;
+    if (!storedItem) {
+      throw new TypeError("A chave do lançamento já existe com dados diferentes ou não foi possível confirmar a gravação local. O lançamento não foi aceito.");
     }
     render();
     return new Response(JSON.stringify({
-      id: "OFFLINE-" + item.idempotency_key, amount: item.amount, status: "PENDING_SYNC",
-      register_id: item.register_id, created_at: item.created_at
+      id: "OFFLINE-" + storedItem.idempotency_key, amount: storedItem.amount, status: "PENDING_SYNC",
+      register_id: storedItem.register_id, created_at: storedItem.created_at
     }), { status: 201, headers: { "Content-Type": "application/json" } });
   }
 
