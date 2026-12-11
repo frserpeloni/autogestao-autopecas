@@ -89,7 +89,6 @@ def main():
             page = context.new_page()
             page.goto(url)
             page.add_script_tag(content=SCRIPT)
-            page.evaluate("document.dispatchEvent(new Event(\u0027DOMContentLoaded\u0027))")
             page.evaluate("""() => {
               localStorage.setItem("autogestao_context", JSON.stringify({branch_id:1,pos_id:2}));
               localStorage.setItem("sermax_diversos_register_context", JSON.stringify({

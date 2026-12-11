@@ -193,10 +193,16 @@
     return nativeFetch(input, init);
   };
 
-  document.addEventListener("DOMContentLoaded", () => {
+  function initializeOfflineQueueUI() {
     document.querySelector("#diversos-offline-sync")?.addEventListener("click", sync);
     render();
-  });
+  }
+  // Also initialize when this script is injected after DOMContentLoaded.
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeOfflineQueueUI, { once: true });
+  } else {
+    initializeOfflineQueueUI();
+  }
   window.addEventListener("online", sync);
   window.addEventListener("online", render);
   window.addEventListener("offline", render);
