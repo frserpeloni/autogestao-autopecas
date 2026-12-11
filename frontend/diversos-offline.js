@@ -92,7 +92,10 @@
     }), { status: 201, headers: { "Content-Type": "application/json" } });
   }
 
-  async function sync() {
+  let syncInFlight = null;
+  let syncRequested = false;
+
+  async function performSync() {
     if (!navigator.onLine) return;
     let items;
     try { items = await list(); } catch { return; }
@@ -130,6 +133,25 @@
       } catch { break; }
     }
     render();
+  }
+
+  async function sync() {
+    if (!navigator.onLine) return;
+    if (syncInFlight) {
+      syncRequested = true;
+      return syncInFlight;
+    }
+    syncInFlight = (async () => {
+      do {
+        syncRequested = false;
+        await performSync();
+      } while (syncRequested && navigator.onLine);
+    })();
+    try {
+      await syncInFlight;
+    } finally {
+      syncInFlight = null;
+    }
   }
 
   async function render() {
