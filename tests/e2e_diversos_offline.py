@@ -102,11 +102,16 @@ def main():
               Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
               window.dispatchEvent(new Event("online"));
             }""")
+            # Wait for the automatic reconnect attempt (503) to finish before
+            # checking the manual retry control. The online event starts sync()
+            # asynchronously, so the first render can race with that operation.
+            page.wait_for_function("""() => navigator.onLine === true""")
+            page.wait_for_timeout(250)
             page.wait_for_function("""async () => {
               const result = await window.SermaxDiversosOfflineStore.list();
               const button = document.querySelector("#diversos-offline-sync");
               return result.ok && result.items.length === 1 && result.items[0].status === "pending"
-                && navigator.onLine === true && button && !button.disabled;
+                && button && !button.disabled;
             }""")
             page.locator("#diversos-offline-sync").click()
             page.wait_for_function("""async () => {
