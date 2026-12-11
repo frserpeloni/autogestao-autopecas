@@ -129,15 +129,19 @@ def main():
                 && result.items[0].status === "pending" && button && !button.disabled;
             }""")
             # Manual retry receives 201 and must reuse the same idempotency key.
-            # Wait for the second HTTP response and confirmed queue removal before
-            # asserting the two requests. Do not race the in-flight button state.
-            page.locator("#diversos-offline-sync").click()
+            # Capture browser-side errors and prove that the click handler executes.
+            page_errors = []
+            page.on("pageerror", lambda error: page_errors.append(str(error)))
+            button = page.locator("#diversos-offline-sync")
+            assert button.is_enabled(), "Manual retry button remained disabled after the 503 response."
+            button.click()
             page.wait_for_function("""async () => {
               const state = await (await fetch("/__test_state?check=" + Date.now(), {cache:"no-store"})).json();
               const result = await window.SermaxDiversosOfflineStore.list();
               return state.post_count === 2 && result.ok && result.items.length === 0;
-            }""")
+            }""", timeout=5000)
             posted = page.evaluate("""async () => (await (await fetch("/__test_state?keys=" + Date.now(), {cache:"no-store"})).json()).idempotency_keys""")
+            assert not page_errors, f"Browser error during manual retry: {page_errors!r}"
             assert posted == ["diversos-e2e-001", "diversos-e2e-001"], f"Retry changed idempotency key: {posted!r}"
 
             # A different branch/PDV must block and preserve the original entry.
