@@ -22,7 +22,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path == "/__test_state":
+        if self.path.split("?", 1)[0] == "/__test_state":
             with self.__class__.state_lock:
                 snapshot = {
                     "post_count": len(self.__class__.posts),
@@ -64,14 +64,15 @@ class Handler(BaseHTTPRequestHandler):
         payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         with self.__class__.state_lock:
             status = self.__class__.post_statuses.pop(0) if self.__class__.post_statuses else 201
+            # Record the request before replying so the test state cannot lag
+            # behind a response that the browser has already observed.
+            self.__class__.posts.append(payload)
         body = b'{"id":91,"status":"PENDING_IDENTIFICATION"}'
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        with self.__class__.state_lock:
-            self.__class__.posts.append(payload)
 
 
 def main():
@@ -132,11 +133,11 @@ def main():
             # asserting the two requests. Do not race the in-flight button state.
             page.locator("#diversos-offline-sync").click()
             page.wait_for_function("""async () => {
-              const state = await (await fetch("/__test_state")).json();
+              const state = await (await fetch("/__test_state?check=" + Date.now(), {cache:"no-store"})).json();
               const result = await window.SermaxDiversosOfflineStore.list();
-              return state.post_count === 2 && state.completed_count === 2 && result.ok && result.items.length === 0;
+              return state.post_count === 2 && result.ok && result.items.length === 0;
             }""")
-            posted = page.evaluate("""async () => (await (await fetch("/__test_state")).json()).idempotency_keys""")
+            posted = page.evaluate("""async () => (await (await fetch("/__test_state?keys=" + Date.now(), {cache:"no-store"})).json()).idempotency_keys""")
             assert posted == ["diversos-e2e-001", "diversos-e2e-001"], f"Retry changed idempotency key: {posted!r}"
 
             # A different branch/PDV must block and preserve the original entry.

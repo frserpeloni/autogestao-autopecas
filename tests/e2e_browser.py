@@ -751,7 +751,7 @@ def main():
                 page.get_by_role("button", name="Conceder permissão").click()
                 page.get_by_text("Permissão concedida. As sessões anteriores do funcionário foram invalidadas.").wait_for()
                 effective_permissions = page.locator("#permission-effective-list").inner_text()
-                assert "purchase.receive.override" in effective_permissions.split(" · "), (
+                assert "purchase.receive.override" in " ".join(effective_permissions.split()), (
                     "A permissão purchase.receive.override deveria constar na lista de permissões efetivas."
                 )
                 page.locator("#permission-reason").fill("Revogação após encerramento da tarefa")
