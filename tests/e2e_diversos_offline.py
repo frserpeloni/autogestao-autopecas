@@ -22,7 +22,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/__test_state":
-            body = json.dumps({"post_count": len(self.__class__.posts)}).encode()
+            body = json.dumps({"post_count": len(self.__class__.posts), "idempotency_keys": [item.get("idempotency_key") for item in self.__class__.posts]}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -144,9 +144,8 @@ def main():
               const result = await window.SermaxDiversosOfflineStore.list();
               return result.ok && result.items.length === 0;
             }""")
-            assert [item["idempotency_key"] for item in Handler.posts] == [
-                "diversos-e2e-001", "diversos-e2e-001"
-            ], f"Retry changed idempotency key: {Handler.posts!r}"
+            posted = page.evaluate("""async () => (await (await fetch("/__test_state")).json()).idempotency_keys""")
+            assert posted == ["diversos-e2e-001", "diversos-e2e-001"], f"Retry changed idempotency key: {posted!r}"
 
             # A different branch/PDV must block and preserve the original entry.
             context.set_offline(True)
