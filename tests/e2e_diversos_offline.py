@@ -78,19 +78,6 @@ def main():
             context = browser.new_context()
             page = context.new_page()
             page.goto(url)
-            # Keep this retry case deterministic: suppress the automatic sync
-            # listener only, while retaining the online UI refresh listener.
-            page.evaluate("""() => {
-              const originalAdd = window.addEventListener.bind(window);
-              let onlineListeners = 0;
-              window.addEventListener = (type, listener, options) => {
-                if (type === "online" && onlineListeners++ === 0) {
-                  window.__testAutoSyncListener = listener;
-                  return;
-                }
-                return originalAdd(type, listener, options);
-              };
-            }""")
             page.add_script_tag(content=SCRIPT)
             page.evaluate("document.dispatchEvent(new Event(\u0027DOMContentLoaded\u0027))")
             page.evaluate("""() => {
@@ -120,18 +107,18 @@ def main():
             # Reconnect sync: a temporary server response retains the queue;
             # the next attempt uses the same idempotency key and removes it only on success.
             Handler.post_statuses = [503, 201]
-            # Playwright's offline toggle emits the browser online event itself.
-            # Dispatching another event would start a second concurrent sync and
-            # consume the queued 201 response before the manual retry assertion.
+            # Reconnection triggers the automatic sync. The first server
+            # response is a temporary 503, so the queue must remain pending.
             context.set_offline(False)
             page.wait_for_function("""() => navigator.onLine === true""")
             page.wait_for_function("""async () => {
+              const state = await (await fetch("/__test_state")).json();
               const result = await window.SermaxDiversosOfflineStore.list();
               const button = document.querySelector("#diversos-offline-sync");
-              return result.ok && result.items.length === 1 && result.items[0].status === "pending"
-                && button && !button.disabled;
+              return state.completed_count === 1 && result.ok && result.items.length === 1
+                && result.items[0].status === "pending" && button && !button.disabled;
             }""")
-            # First explicit attempt receives 503 and must retain the entry.
+            # Manual retry receives 201 and must reuse the same idempotency key.
             page.locator("#diversos-offline-sync").click()
             page.wait_for_function("""async () => (await (await fetch("/__test_state")).json()).post_count === 1""")
             page.wait_for_function("""async () => {
