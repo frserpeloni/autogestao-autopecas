@@ -97,16 +97,12 @@ def main():
             # Reconnect sync: a temporary server response retains the queue;
             # the next attempt uses the same idempotency key and removes it only on success.
             Handler.post_statuses = [503, 201]
+            # Playwright's offline toggle emits the browser online event itself.
+            # Dispatching another event would start a second concurrent sync and
+            # consume the queued 201 response before the manual retry assertion.
             context.set_offline(False)
-            page.evaluate("""() => {
-              Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
-              window.dispatchEvent(new Event("online"));
-            }""")
-            # Wait for the automatic reconnect attempt (503) to finish before
-            # checking the manual retry control. The online event starts sync()
-            # asynchronously, so the first render can race with that operation.
             page.wait_for_function("""() => navigator.onLine === true""")
-            page.wait_for_timeout(250)
+            page.wait_for_function("""() => Handler.posts.length === 1""")
             page.wait_for_function("""async () => {
               const result = await window.SermaxDiversosOfflineStore.list();
               const button = document.querySelector("#diversos-offline-sync");
