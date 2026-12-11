@@ -134,7 +134,7 @@ def main():
             page.wait_for_function("""async () => {
               const state = await (await fetch("/__test_state")).json();
               const result = await window.SermaxDiversosOfflineStore.list();
-              return state.completed_count === 2 && result.ok && result.items.length === 0;
+              return state.post_count === 2 && state.completed_count === 2 && result.ok && result.items.length === 0;
             }""")
             posted = page.evaluate("""async () => (await (await fetch("/__test_state")).json()).idempotency_keys""")
             assert posted == ["diversos-e2e-001", "diversos-e2e-001"], f"Retry changed idempotency key: {posted!r}"
