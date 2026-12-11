@@ -76,6 +76,19 @@ def main():
             context = browser.new_context()
             page = context.new_page()
             page.goto(url)
+            # Keep this retry case deterministic: suppress the automatic sync
+            # listener only, while retaining the online UI refresh listener.
+            page.evaluate("""() => {
+              const originalAdd = window.addEventListener.bind(window);
+              let onlineListeners = 0;
+              window.addEventListener = (type, listener, options) => {
+                if (type === "online" && onlineListeners++ === 0) {
+                  window.__testAutoSyncListener = listener;
+                  return;
+                }
+                return originalAdd(type, listener, options);
+              };
+            }""")
             page.add_script_tag(content=SCRIPT)
             page.evaluate("document.dispatchEvent(new Event(\u0027DOMContentLoaded\u0027))")
             page.evaluate("""() => {
@@ -110,6 +123,14 @@ def main():
             # consume the queued 201 response before the manual retry assertion.
             context.set_offline(False)
             page.wait_for_function("""() => navigator.onLine === true""")
+            page.wait_for_function("""async () => {
+              const result = await window.SermaxDiversosOfflineStore.list();
+              const button = document.querySelector("#diversos-offline-sync");
+              return result.ok && result.items.length === 1 && result.items[0].status === "pending"
+                && button && !button.disabled;
+            }""")
+            # First explicit attempt receives 503 and must retain the entry.
+            page.locator("#diversos-offline-sync").click()
             page.wait_for_function("""async () => (await (await fetch("/__test_state")).json()).post_count === 1""")
             page.wait_for_function("""async () => {
               const result = await window.SermaxDiversosOfflineStore.list();
@@ -117,6 +138,7 @@ def main():
               return result.ok && result.items.length === 1 && result.items[0].status === "pending"
                 && button && !button.disabled;
             }""")
+            # Second explicit attempt succeeds with the same idempotency key.
             page.locator("#diversos-offline-sync").click()
             page.wait_for_function("""async () => {
               const result = await window.SermaxDiversosOfflineStore.list();
