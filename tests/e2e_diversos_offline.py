@@ -21,6 +21,14 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/__test_state":
+            body = json.dumps({"post_count": len(self.__class__.posts)}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/":
             body = b"<!doctype html><html><body><section id='diversos-offline-queue' class='hidden'><ul id='diversos-offline-list'></ul><button id='diversos-offline-sync'></button></section><p id='diversos-entry-result'></p></body></html>"
             self.send_response(200)
@@ -102,7 +110,7 @@ def main():
             # consume the queued 201 response before the manual retry assertion.
             context.set_offline(False)
             page.wait_for_function("""() => navigator.onLine === true""")
-            page.wait_for_function("""() => Handler.posts.length === 1""")
+            page.wait_for_function("""async () => (await (await fetch("/__test_state")).json()).post_count === 1""")
             page.wait_for_function("""async () => {
               const result = await window.SermaxDiversosOfflineStore.list();
               const button = document.querySelector("#diversos-offline-sync");
