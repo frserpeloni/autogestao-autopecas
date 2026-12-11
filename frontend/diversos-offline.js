@@ -149,7 +149,8 @@
       } while (syncRequested && navigator.onLine);
     } finally {
       syncInFlight = false;
-      // Preserve a request arriving at the end of the active cycle.
+      // Re-enable manual retry only after the active request has fully settled.
+      await render();
       if (syncRequested && navigator.onLine) void sync();
     }
   }
@@ -167,7 +168,7 @@
         (item.status === "blocked" ? String(item.error || "Revisão necessária") : "Aguardando sincronização") + "</li>"
       ).join("");
       const button = document.querySelector("#diversos-offline-sync");
-      if (button) button.disabled = !navigator.onLine || items.length === 0;
+      if (button) button.disabled = !navigator.onLine || items.length === 0 || syncInFlight;
     } catch {
       panel.classList.remove("hidden");
       listNode.textContent = "Falha no armazenamento local. Preserve este dispositivo e não limpe os dados do navegador.";
