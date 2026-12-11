@@ -69,6 +69,7 @@ def main():
             page = context.new_page()
             page.goto(url)
             page.add_script_tag(content=SCRIPT)
+            page.evaluate("document.dispatchEvent(new Event(\u0027DOMContentLoaded\u0027))")
             page.evaluate("""() => {
               localStorage.setItem("autogestao_context", JSON.stringify({branch_id:1,pos_id:2}));
               localStorage.setItem("sermax_diversos_register_context", JSON.stringify({
@@ -100,7 +101,9 @@ def main():
             page.evaluate("window.dispatchEvent(new Event('online'))")
             page.wait_for_function("""async () => {
               const result = await window.SermaxDiversosOfflineStore.list();
-              return result.ok && result.items.length === 1 && result.items[0].status === "pending";
+              const button = document.querySelector("#diversos-offline-sync");
+              return result.ok && result.items.length === 1 && result.items[0].status === "pending"
+                && button && !button.disabled;
             }""")
             page.locator("#diversos-offline-sync").click()
             page.wait_for_function("""async () => {
