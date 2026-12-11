@@ -92,7 +92,7 @@
     }), { status: 201, headers: { "Content-Type": "application/json" } });
   }
 
-  let syncInFlight = null;
+  let syncInFlight = false;
   let syncRequested = false;
 
   async function performSync() {
@@ -139,18 +139,18 @@
     if (!navigator.onLine) return;
     if (syncInFlight) {
       syncRequested = true;
-      return syncInFlight;
+      return;
     }
-    syncInFlight = (async () => {
+    syncInFlight = true;
+    try {
       do {
         syncRequested = false;
         await performSync();
       } while (syncRequested && navigator.onLine);
-    })();
-    try {
-      await syncInFlight;
     } finally {
-      syncInFlight = null;
+      syncInFlight = false;
+      // Preserve a request arriving at the end of the active cycle.
+      if (syncRequested && navigator.onLine) void sync();
     }
   }
 
