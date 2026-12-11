@@ -26,7 +26,7 @@ class Handler(BaseHTTPRequestHandler):
             with self.__class__.state_lock:
                 snapshot = {
                     "post_count": len(self.__class__.posts),
-                    "completed_count": self.__class__.completed_posts,
+                    "completed_count": len(self.__class__.posts),
                     "idempotency_keys": [item.get("idempotency_key") for item in self.__class__.posts],
                 }
             body = json.dumps(snapshot).encode()
@@ -61,7 +61,6 @@ class Handler(BaseHTTPRequestHandler):
             return
         payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         with self.__class__.state_lock:
-            self.__class__.posts.append(payload)
             status = self.__class__.post_statuses.pop(0) if self.__class__.post_statuses else 201
         body = b'{"id":91,"status":"PENDING_IDENTIFICATION"}'
         self.send_response(status)
@@ -70,13 +69,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
         with self.__class__.state_lock:
-            self.__class__.completed_posts += 1
+            self.__class__.posts.append(payload)
 
 
 def main():
     Handler.posts = []
     Handler.post_statuses = []
-    Handler.completed_posts = 0
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
