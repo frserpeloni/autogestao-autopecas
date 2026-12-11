@@ -119,20 +119,13 @@ def main():
                 && result.items[0].status === "pending" && button && !button.disabled;
             }""")
             # Manual retry receives 201 and must reuse the same idempotency key.
+            # Wait for the second HTTP response and confirmed queue removal before
+            # asserting the two requests. Do not race the in-flight button state.
             page.locator("#diversos-offline-sync").click()
-            page.wait_for_function("""async () => (await (await fetch("/__test_state")).json()).post_count === 1""")
             page.wait_for_function("""async () => {
               const state = await (await fetch("/__test_state")).json();
               const result = await window.SermaxDiversosOfflineStore.list();
-              const button = document.querySelector("#diversos-offline-sync");
-              return state.completed_count === 1 && result.ok && result.items.length === 1
-                && result.items[0].status === "pending" && button && !button.disabled;
-            }""")
-            # Second explicit attempt succeeds with the same idempotency key.
-            page.locator("#diversos-offline-sync").click()
-            page.wait_for_function("""async () => {
-              const result = await window.SermaxDiversosOfflineStore.list();
-              return result.ok && result.items.length === 0;
+              return state.completed_count === 2 && result.ok && result.items.length === 0;
             }""")
             posted = page.evaluate("""async () => (await (await fetch("/__test_state")).json()).idempotency_keys""")
             assert posted == ["diversos-e2e-001", "diversos-e2e-001"], f"Retry changed idempotency key: {posted!r}"
