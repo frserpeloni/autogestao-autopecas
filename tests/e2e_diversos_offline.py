@@ -98,12 +98,15 @@ def main():
             # the next attempt uses the same idempotency key and removes it only on success.
             Handler.post_statuses = [503, 201]
             context.set_offline(False)
-            page.evaluate("window.dispatchEvent(new Event('online'))")
+            page.evaluate("""() => {
+              Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+              window.dispatchEvent(new Event("online"));
+            }""")
             page.wait_for_function("""async () => {
               const result = await window.SermaxDiversosOfflineStore.list();
               const button = document.querySelector("#diversos-offline-sync");
               return result.ok && result.items.length === 1 && result.items[0].status === "pending"
-                && button && !button.disabled;
+                && navigator.onLine === true && button && !button.disabled;
             }""")
             page.locator("#diversos-offline-sync").click()
             page.wait_for_function("""async () => {
