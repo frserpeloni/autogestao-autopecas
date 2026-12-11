@@ -22,7 +22,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/__test_state":
-            body = json.dumps({"post_count": len(self.__class__.posts), "idempotency_keys": [item.get("idempotency_key") for item in self.__class__.posts]}).encode()
+            body = json.dumps({"post_count": len(self.__class__.posts), "completed_count": self.__class__.completed_posts, "idempotency_keys": [item.get("idempotency_key") for item in self.__class__.posts]}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -61,11 +61,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+        self.__class__.completed_posts += 1
 
 
 def main():
     Handler.posts = []
     Handler.post_statuses = []
+    Handler.completed_posts = 0
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -133,10 +135,11 @@ def main():
             page.locator("#diversos-offline-sync").click()
             page.wait_for_function("""async () => (await (await fetch("/__test_state")).json()).post_count === 1""")
             page.wait_for_function("""async () => {
+              const state = await (await fetch("/__test_state")).json();
               const result = await window.SermaxDiversosOfflineStore.list();
               const button = document.querySelector("#diversos-offline-sync");
-              return result.ok && result.items.length === 1 && result.items[0].status === "pending"
-                && button && !button.disabled;
+              return state.completed_count === 1 && result.ok && result.items.length === 1
+                && result.items[0].status === "pending" && button && !button.disabled;
             }""")
             # Second explicit attempt succeeds with the same idempotency key.
             page.locator("#diversos-offline-sync").click()
