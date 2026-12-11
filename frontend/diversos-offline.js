@@ -93,7 +93,6 @@
   }
 
   let syncInFlight = false;
-  let syncRequested = false;
 
   async function performSync() {
     if (!navigator.onLine) return;
@@ -136,22 +135,15 @@
   }
 
   async function sync() {
-    if (!navigator.onLine) return;
-    if (syncInFlight) {
-      syncRequested = true;
-      return;
-    }
+    if (!navigator.onLine || syncInFlight) return;
     syncInFlight = true;
     try {
-      do {
-        syncRequested = false;
-        await performSync();
-      } while (syncRequested && navigator.onLine);
+      await performSync();
     } finally {
+      // Duplicate online events must not trigger a second request automatically.
+      // Keep manual retry available after the current attempt has settled.
       syncInFlight = false;
-      // Re-enable manual retry only after the active request has fully settled.
       await render();
-      if (syncRequested && navigator.onLine) void sync();
     }
   }
 
