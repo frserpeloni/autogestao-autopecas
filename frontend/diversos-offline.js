@@ -81,7 +81,18 @@
       register_id: Number(savedContext.register_id), branch_id: current.branch_id, pos_id: current.pos_id,
       created_at: new Date().toISOString(), status: "pending", error: null
     };
-    const storedItem = item.idempotency_key && item.amount ? await add(item) : null;
+    let storedItem = null;
+    try {
+      storedItem = item.idempotency_key && item.amount ? await add(item) : null;
+    } catch (error) {
+      // A falha de persistência local nunca equivale a uma venda aceita.
+      // Padroniza o erro como falha de transporte para que a camada chamadora
+      // mantenha a operação pendente e não apresente confirmação ao operador.
+      throw new TypeError(
+        "Falha ao gravar o lançamento no armazenamento local. O lançamento não foi aceito. Preserve esta tela e tente novamente.",
+        { cause: error }
+      );
+    }
     if (!storedItem) {
       throw new TypeError("A chave do lançamento já existe com dados diferentes ou não foi possível confirmar a gravação local. O lançamento não foi aceito.");
     }
