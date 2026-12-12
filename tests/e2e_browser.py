@@ -750,9 +750,17 @@ def main():
                 page.locator("#permission-reason").fill("Permissão temporária para apoio de compras")
                 page.get_by_role("button", name="Conceder permissão").click()
                 page.get_by_text("Permissão concedida. As sessões anteriores do funcionário foram invalidadas.").wait_for()
+                # A concessão é persistida no backend e a lista efetiva é
+                # recarregada pela interface. Esperar o conteúdo evita ler o DOM
+                # antes da atualização assíncrona e preserva a validação funcional.
+                page.wait_for_function("""() => {
+                  const node = document.querySelector("#permission-effective-list");
+                  return node && node.textContent.includes("purchase.receive.override");
+                }""", timeout=10000)
                 effective_permissions = page.locator("#permission-effective-list").inner_text()
                 assert "purchase.receive.override" in " ".join(effective_permissions.split()), (
-                    "A permissão purchase.receive.override deveria constar na lista de permissões efetivas."
+                    "A permissão purchase.receive.override deveria constar na lista "
+                    f"de permissões efetivas. Conteúdo observado: {effective_permissions!r}"
                 )
                 page.locator("#permission-reason").fill("Revogação após encerramento da tarefa")
                 page.get_by_role("button", name="Revogar").click()
