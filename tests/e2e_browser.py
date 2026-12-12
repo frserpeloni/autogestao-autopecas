@@ -745,14 +745,22 @@ def main():
                 page.locator('nav button[data-tab="users"]').wait_for(state="visible")
                 page.locator('nav button[data-tab="users"]').click()
                 page.locator("#user-permission-target").select_option(label="operator-e2e · operator")
-                page.locator('#permission-code option[value="purchase.read"]').wait_for(state="attached")
-                page.locator("#permission-code").select_option(label="purchase.read")
+                page.locator('#permission-code option[value="purchase.receive.override"]').wait_for(state="attached")
+                page.locator("#permission-code").select_option(label="purchase.receive.override")
                 page.locator("#permission-reason").fill("Permissão temporária para apoio de compras")
                 page.get_by_role("button", name="Conceder permissão").click()
                 page.get_by_text("Permissão concedida. As sessões anteriores do funcionário foram invalidadas.").wait_for()
+                # A concessão é persistida no backend e a lista efetiva é
+                # recarregada pela interface. Esperar o conteúdo evita ler o DOM
+                # antes da atualização assíncrona e preserva a validação funcional.
+                page.wait_for_function("""() => {
+                  const node = document.querySelector("#permission-effective-list");
+                  return node && node.textContent.includes("purchase.receive.override");
+                }""", timeout=10000)
                 effective_permissions = page.locator("#permission-effective-list").inner_text()
-                assert "purchase.read" in effective_permissions.split(" · "), (
-                    "A permissão purchase.read deveria constar na lista de permissões efetivas."
+                assert "purchase.receive.override" in " ".join(effective_permissions.split()), (
+                    "A permissão purchase.receive.override deveria constar na lista "
+                    f"de permissões efetivas. Conteúdo observado: {effective_permissions!r}"
                 )
                 page.locator("#permission-reason").fill("Revogação após encerramento da tarefa")
                 page.get_by_role("button", name="Revogar").click()

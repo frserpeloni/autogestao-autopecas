@@ -7,13 +7,12 @@ if (-not (Test-Path $Python)) {
 }
 $env:AUTOGESTAO_ENV = "development"
 $env:AUTOGESTAO_AUTO_CREATE_SCHEMA = "false"
-# Fixar o banco de homologação antes de executar o Alembic.
-# Assim, migração e API sempre apontam para o mesmo arquivo SQLite.
+# Fixar o banco de homologação antes de preparar o esquema.
 $env:AUTOGESTAO_DATABASE_URL = "sqlite:///./data/autogestao_dev.sqlite3"
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "data") | Out-Null
-Write-Host "Aplicando migrações versionadas do banco..." -ForegroundColor Cyan
-& $Python -m alembic upgrade head
-if ($LASTEXITCODE -ne 0) { throw "Falha ao aplicar as migrações do banco. O servidor não será iniciado." }
+Write-Host "Verificando o banco e aplicando migrações com proteção..." -ForegroundColor Cyan
+& $Python (Join-Path $Root "scripts\prepare_database.py")
+if ($LASTEXITCODE -ne 0) { throw "Falha ao preparar o banco. O servidor não será iniciado." }
 if (-not $env:AUTOGESTAO_AUTH_SECRET) {
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     $secretBytes = New-Object byte[] 48
