@@ -87,6 +87,8 @@ def main():
             browser = playwright.chromium.launch()
             context = browser.new_context()
             page = context.new_page()
+            page_errors = []
+            page.on("pageerror", lambda error: page_errors.append(str(error)))
             page.goto(url)
             page.add_script_tag(content=SCRIPT)
             page.evaluate("""() => {
@@ -120,8 +122,15 @@ def main():
             # response is a temporary 503, so the queue must remain pending.
             context.set_offline(False)
             page.wait_for_function("""() => navigator.onLine === true""")
+            # Prove that the automatic sync entered its in-flight state before
+            # waiting for its 503 response. The initial button is enabled by
+            # default, so checking only "enabled" can race the first sync.
+            page.wait_for_function("""() => {
+              const button = document.querySelector("#diversos-offline-sync");
+              return button && button.disabled;
+            }""")
             page.wait_for_function("""async () => {
-              const state = await (await fetch("/__test_state")).json();
+              const state = await (await fetch("/__test_state?check=" + Date.now(), {cache:"no-store"})).json();
               const result = await window.SermaxDiversosOfflineStore.list();
               const button = document.querySelector("#diversos-offline-sync");
               return state.completed_count === 1 && result.ok && result.items.length === 1
@@ -129,8 +138,6 @@ def main():
             }""")
             # Manual retry receives 201 and must reuse the same idempotency key.
             # Capture browser-side errors and prove that the click handler executes.
-            page_errors = []
-            page.on("pageerror", lambda error: page_errors.append(str(error)))
             button = page.locator("#diversos-offline-sync")
             assert button.is_enabled(), "Manual retry button remained disabled after the 503 response."
             button.click()
