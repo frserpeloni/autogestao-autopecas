@@ -12,6 +12,7 @@ SCRIPT = (ROOT / "frontend" / "diversos-offline.js").read_text(encoding="utf-8")
 
 class Handler(BaseHTTPRequestHandler):
     posts = []
+    post_results = []
     register_id = 41
     branch_id = 1
     pos_id = 2
@@ -26,7 +27,8 @@ class Handler(BaseHTTPRequestHandler):
             with self.__class__.state_lock:
                 snapshot = {
                     "post_count": len(self.__class__.posts),
-                    "completed_count": len(self.__class__.posts),
+                    "success_count": sum(200 <= item["status"] < 300 for item in self.__class__.post_results),
+                    "attempts": list(self.__class__.post_results),
                     "idempotency_keys": [item.get("idempotency_key") for item in self.__class__.posts],
                 }
             body = json.dumps(snapshot).encode()
@@ -64,8 +66,7 @@ class Handler(BaseHTTPRequestHandler):
         payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         with self.__class__.state_lock:
             status = self.__class__.post_statuses.pop(0) if self.__class__.post_statuses else 201
-            # Record the request before replying so the test state cannot lag
-            # behind a response that the browser has already observed.
+            sequence = len(self.__class__.posts) + 1
             self.__class__.posts.append(payload)
         body = b'{"id":91,"status":"PENDING_IDENTIFICATION"}'
         self.send_response(status)
@@ -73,10 +74,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+        with self.__class__.state_lock:
+            self.__class__.post_results.append({
+                "sequence": sequence,
+                "status": status,
+                "idempotency_key": payload.get("idempotency_key"),
+            })
 
 
 def main():
     Handler.posts = []
+    Handler.post_results = []
     Handler.post_statuses = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -133,7 +141,8 @@ def main():
               const state = await (await fetch("/__test_state?check=" + Date.now(), {cache:"no-store"})).json();
               const result = await window.SermaxDiversosOfflineStore.list();
               const button = document.querySelector("#diversos-offline-sync");
-              return state.completed_count === 1 && result.ok && result.items.length === 1
+              return state.attempts.length === 1 && state.attempts[0].status === 503
+                && state.success_count === 0 && result.ok && result.items.length === 1
                 && result.items[0].status === "pending" && button && !button.disabled;
             }""")
             # Manual retry receives 201 and must reuse the same idempotency key.
@@ -144,7 +153,9 @@ def main():
             page.wait_for_function("""async () => {
               const state = await (await fetch("/__test_state?check=" + Date.now(), {cache:"no-store"})).json();
               const result = await window.SermaxDiversosOfflineStore.list();
-              return state.post_count === 2 && result.ok && result.items.length === 0;
+              return state.post_count === 2 && state.success_count === 1
+                && state.attempts.length === 2 && state.attempts[1].status === 201
+                && result.ok && result.items.length === 0;
             }""", timeout=5000)
             posted = page.evaluate("""async () => (await (await fetch("/__test_state?keys=" + Date.now(), {cache:"no-store"})).json()).idempotency_keys""")
             assert not page_errors, f"Browser error during manual retry: {page_errors!r}"

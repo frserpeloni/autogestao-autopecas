@@ -249,6 +249,27 @@ def main():
                     if "/api/auth/context" in request.url or "/api/auth/permissions" in request.url
                     else None
                 ))
+
+                def capture_permission_request(request):
+                    if "/api/users/" in request.url and "/permissions" in request.url or "/api/permissions/" in request.url:
+                        api_events.append({
+                            "event": "permission_request", "method": request.method,
+                            "url": request.url, "post_data": request.post_data,
+                        })
+
+                def capture_permission_response(response):
+                    if "/api/users/" in response.url and "/permissions" in response.url or "/api/permissions/" in response.url:
+                        try:
+                            body = response.text()
+                        except Exception as error:
+                            body = f"<body indisponível: {error}>"
+                        api_events.append({
+                            "event": "permission_response", "status": response.status,
+                            "url": response.url, "body": body,
+                        })
+
+                page.on("request", capture_permission_request)
+                page.on("response", capture_permission_response)
                 page.on("response", lambda response: api_events.append(
                     {"event": "response", "status": response.status, "url": response.url}
                     if "/api/auth/context" in response.url or "/api/auth/permissions" in response.url
@@ -753,10 +774,20 @@ def main():
                 # A concessão é persistida no backend e a lista efetiva é
                 # recarregada pela interface. Esperar o conteúdo evita ler o DOM
                 # antes da atualização assíncrona e preserva a validação funcional.
-                page.wait_for_function("""() => {
-                  const node = document.querySelector("#permission-effective-list");
-                  return node && node.textContent.includes("purchase.receive.override");
-                }""", timeout=10000)
+                try:
+                    page.wait_for_function("""() => {
+                      const node = document.querySelector("#permission-effective-list");
+                      return node && node.textContent.includes("purchase.receive.override");
+                    }""", timeout=10000)
+                except Exception as error:
+                    effective_dom = page.locator("#permission-effective-list").inner_text()
+                    server_log.flush()
+                    server_output = server_log_path.read_text(encoding="utf-8", errors="replace")
+                    raise AssertionError(
+                        "A permissão concedida não apareceu na lista efetiva. "
+                        f"DOM={effective_dom!r}; eventos_api={api_events!r}; "
+                        f"erros_javascript={page_errors!r}; log_servidor={server_output[-12000:]!r}"
+                    ) from error
                 effective_permissions = page.locator("#permission-effective-list").inner_text()
                 assert "purchase.receive.override" in " ".join(effective_permissions.split()), (
                     "A permissão purchase.receive.override deveria constar na lista "
