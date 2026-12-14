@@ -67,19 +67,20 @@ class Handler(BaseHTTPRequestHandler):
         with self.__class__.state_lock:
             status = self.__class__.post_statuses.pop(0) if self.__class__.post_statuses else 201
             sequence = len(self.__class__.posts) + 1
+            # Publica request e resultado juntos. O endpoint de diagnóstico
+            # nunca observa contagens divergentes entre tentativas e chaves.
             self.__class__.posts.append(payload)
+            self.__class__.post_results.append({
+                "sequence": sequence,
+                "status": status,
+                "idempotency_key": payload.get("idempotency_key"),
+            })
         body = b'{"id":91,"status":"PENDING_IDENTIFICATION"}'
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        with self.__class__.state_lock:
-            self.__class__.post_results.append({
-                "sequence": sequence,
-                "status": status,
-                "idempotency_key": payload.get("idempotency_key"),
-            })
 
 
 def main():
