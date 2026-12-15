@@ -154,11 +154,17 @@ def main():
             page.wait_for_function("""async () => {
               const state = await (await fetch("/__test_state?check=" + Date.now(), {cache:"no-store"})).json();
               const result = await window.SermaxDiversosOfflineStore.list();
-              return state.post_count === 2 && state.success_count === 1
-                && state.attempts.length === 2 && state.attempts[1].status === 201
+              const complete = state.post_count === 2 && state.success_count === 1
+                && state.attempts.length === 2 && state.attempts[0].status === 503
+                && state.attempts[1].status === 201
+                && state.idempotency_keys.length === 2
+                && state.idempotency_keys[0] === "diversos-e2e-001"
+                && state.idempotency_keys[1] === "diversos-e2e-001"
                 && result.ok && result.items.length === 0;
+              if (complete) window.__diversosRetrySnapshot = state;
+              return complete;
             }""", timeout=5000)
-            posted = page.evaluate("""async () => (await (await fetch("/__test_state?keys=" + Date.now(), {cache:"no-store"})).json()).idempotency_keys""")
+            posted = page.evaluate("() => window.__diversosRetrySnapshot.idempotency_keys")
             assert not page_errors, f"Browser error during manual retry: {page_errors!r}"
             assert posted == ["diversos-e2e-001", "diversos-e2e-001"], f"Retry changed idempotency key: {posted!r}"
 
