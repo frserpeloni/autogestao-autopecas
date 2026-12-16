@@ -1,6 +1,7 @@
 """Cria o administrador inicial e o primeiro contexto de operação local."""
 import os
 import sys
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -8,7 +9,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-import subprocess
 from sqlalchemy import select
 
 from backend.app.database import SessionLocal
@@ -31,8 +31,13 @@ def main():
     if len(password) < 12:
         raise SystemExit("A senha inicial deve ter pelo menos 12 caracteres.")
 
-    prepare_script = PROJECT_ROOT / "scripts" / "prepare_database.py"
-    subprocess.run([sys.executable, str(prepare_script)], cwd=PROJECT_ROOT, check=True)
+    # O launcher congelado já executa prepare_database.py antes do bootstrap.
+    # Não iniciar outro processo com sys.executable, pois no PyInstaller ele
+    # aponta para o próprio SERMAX-AUTOGESTAO.exe e causa reinicialização recursiva.
+    if not getattr(sys, "frozen", False):
+        prepare_script = PROJECT_ROOT / "scripts" / "prepare_database.py"
+        subprocess.run([sys.executable, str(prepare_script)], cwd=PROJECT_ROOT, check=True)
+
     with SessionLocal() as db:
         existing = db.scalar(select(User).where(
             User.company_id == company_id,
