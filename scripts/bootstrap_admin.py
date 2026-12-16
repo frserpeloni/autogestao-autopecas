@@ -9,6 +9,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import subprocess
+import runpy
 from sqlalchemy import select
 
 from backend.app.database import SessionLocal
@@ -32,7 +33,11 @@ def main():
         raise SystemExit("A senha inicial deve ter pelo menos 12 caracteres.")
 
     prepare_script = PROJECT_ROOT / "scripts" / "prepare_database.py"
-    subprocess.run([sys.executable, str(prepare_script)], cwd=PROJECT_ROOT, check=True)
+    if getattr(sys, "frozen", False):
+        namespace = runpy.run_path(str(prepare_script), run_name="sermax_prepare_database")
+        namespace["main"]()
+    else:
+        subprocess.run([sys.executable, str(prepare_script)], cwd=PROJECT_ROOT, check=True)
     with SessionLocal() as db:
         existing = db.scalar(select(User).where(
             User.company_id == company_id,
