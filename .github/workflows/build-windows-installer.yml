@@ -38,10 +38,18 @@ jobs:
           if (-not (Test-Path $makensis)) { throw "NSIS compiler not found." }
           & $makensis /V3 installer/sermax-installer.nsi
           if ($LASTEXITCODE -ne 0) { throw "NSIS installer compilation failed." }
+      - name: Verify installer output
+        shell: pwsh
+        run: |
+          $installer = "installer/SERMAX-AUTOGESTAO-Setup.exe"
+          if (-not (Test-Path $installer)) { throw "Installer executable was not generated: $installer" }
+          $file = Get-Item $installer
+          if ($file.Length -lt 1000000) { throw "Installer executable is unexpectedly small: $($file.Length) bytes" }
+          Write-Host "Installer generated: $($file.FullName), $($file.Length) bytes"
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: SERMAX-AUTOGESTAO-Windows-Setup
-          path: SERMAX-AUTOGESTAO-Setup.exe
+          path: installer/SERMAX-AUTOGESTAO-Setup.exe
           if-no-files-found: error
           retention-days: 14
