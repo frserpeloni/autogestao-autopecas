@@ -10,7 +10,7 @@ UninstPage uninstConfirm
 UninstPage instfiles
 Section "Instalar"
   SetOutPath "$INSTDIR"
-  File /r "dist\SERMAX-AUTOGESTAO\*.*"
+  File /r "..\dist\SERMAX-AUTOGESTAO\*.*"
   CreateDirectory "$SMPROGRAMS\SERMAX AUTOGESTAO"
   CreateShortcut "$SMPROGRAMS\SERMAX AUTOGESTAO\SERMAX AUTOGESTÃO.lnk" "$INSTDIR\SERMAX-AUTOGESTAO.exe"
   CreateShortcut "$DESKTOP\SERMAX AUTOGESTÃO.lnk" "$INSTDIR\SERMAX-AUTOGESTAO.exe"
