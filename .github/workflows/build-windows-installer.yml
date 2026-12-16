@@ -29,6 +29,29 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --onedir --console --name SERMAX-AUTOGESTAO --paths . --add-data "frontend;frontend" --add-data "database;database" --add-data "scripts;scripts" --add-data "alembic.ini;." --collect-all fastapi --collect-all uvicorn --collect-all sqlalchemy --collect-all alembic --collect-all pydantic installer/windows_launcher.py
+      - name: Smoke test frozen application and HTTP health
+        shell: pwsh
+        run: |
+          $env:SERMAX_SMOKE_TEST = "1"
+          $exe = Join-Path $PWD "dist/SERMAX-AUTOGESTAO/SERMAX-AUTOGESTAO.exe"
+          $process = Start-Process -FilePath $exe -PassThru -WorkingDirectory (Split-Path $exe)
+          try {
+            $healthy = $false
+            for ($i = 0; $i -lt 45; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $response = Invoke-RestMethod -Uri "http://127.0.0.1:8765/health" -TimeoutSec 2
+                if ($response.status -eq "ok") { $healthy = $true; break }
+              } catch {}
+              if ($process.HasExited) { throw "Frozen application exited early with code $($process.ExitCode)." }
+            }
+            if (-not $healthy) { throw "Frozen application did not respond successfully at /health within 45 seconds." }
+            Write-Host "Frozen application started and /health returned status=ok."
+          }
+          finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+            Remove-Item Env:SERMAX_SMOKE_TEST -ErrorAction SilentlyContinue
+          }
       - name: Install NSIS
         run: choco install nsis --yes --no-progress
       - name: Compile setup executable
