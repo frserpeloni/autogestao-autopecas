@@ -36,7 +36,7 @@ ADMIN_BASE_PERMISSIONS = frozenset({
     "supplier.manage", "purchase.read", "purchase.create", "purchase.update",
     "purchase.receive",
     "sale.create", "sale.read", "sale.discount.within_limit",
-    "cash.open", "cash.movement.create", "cash.read.own_pos", "cash.close.own",
+    "cash.open", "cash.movement.create", "cash.read.own_pos", "cash.close.own", "cash.close.others",
     "payable.read", "payable.create",
     "manual_sale.form.create",
     "branch_transfer.create",
