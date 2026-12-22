@@ -574,7 +574,23 @@ class ProductApiTests(unittest.TestCase):
 
 
     def test_manual_payable_lifecycle_and_company_isolation(self):
-        headers = self.tokens["empresa-a"]
+        from sqlalchemy import select
+        from backend.app.database import SessionLocal
+        from backend.app.models import User
+        from backend.app.security import hash_password
+        from backend.app.authorization import grant_permission
+
+        with SessionLocal() as db:
+            db.add(User(
+                company_id="empresa-a", username="admin-finance",
+                password_hash=hash_password("senha-finance"), role="admin",
+            ))
+            db.commit()
+        finance_login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "admin-finance", "password": "senha-finance"
+        })
+        self.assertEqual(finance_login.status_code, 200, finance_login.text)
+        headers = {"Authorization": "Bearer " + finance_login.json()["access_token"]}
         supplier = self.client.post("/api/suppliers", headers=headers, json={"name": "Fornecedor Financeiro"})
         self.assertEqual(supplier.status_code, 201, supplier.text)
         created = self.client.post("/api/finance/payables", headers=headers, json={
@@ -588,32 +604,78 @@ class ProductApiTests(unittest.TestCase):
         foreign = self.client.get("/api/finance/payables", headers=self.tokens["empresa-b"])
         self.assertEqual(foreign.status_code, 200)
         self.assertFalse(any(row["id"] == item["id"] for row in foreign.json()))
+
+        from sqlalchemy import select
         from backend.app.database import SessionLocal
         from backend.app.models import User
         from backend.app.security import hash_password
+        from backend.app.authorization import grant_permission
         with SessionLocal() as db:
-            db.add(User(company_id="empresa-a", username="operador-fin", password_hash=hash_password("oper-pass"), role="operator"))
+            db.add(User(company_id="empresa-a", username="operador-fin",
+                        password_hash=hash_password("oper-pass"), role="operator"))
             db.commit()
-        login = self.client.post("/api/auth/login", json={"company_id":"empresa-a","username":"operador-fin","password":"oper-pass"})
-        operator_headers = {"Authorization":"Bearer "+login.json()["access_token"]}
-        denied = self.client.post(f"/api/finance/payables/{item['id']}/pay", headers=operator_headers, json={"payment_method":"PIX"})
-        self.assertEqual(denied.status_code, 403)
-        paid = self.client.post(f"/api/finance/payables/{item['id']}/pay", headers=headers, json={"payment_method":"PIX"})
-        self.assertEqual(paid.status_code, 200, paid.text)
-        self.assertEqual(paid.json()["status"], "PAID")
-        self.assertEqual(paid.json()["payment_method"], "PIX")
-        duplicate = self.client.post(f"/api/finance/payables/{item['id']}/pay", headers=headers, json={"payment_method":"PIX"})
-        self.assertEqual(duplicate.status_code, 409)
-        invalid_payment = self.client.post(
-            f"/api/finance/payables/{item['id']}/pay", headers=headers, json={}
+        login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "operador-fin", "password": "oper-pass"
+        })
+        operator_headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+        denied_operator = self.client.post(
+            f"/api/finance/payables/{item['id']}/pay",
+            headers=operator_headers, json={"payment_method": "PIX"},
         )
-        self.assertEqual(invalid_payment.status_code, 422)
+        self.assertEqual(denied_operator.status_code, 403)
+
+        denied_admin_pay = self.client.post(
+            f"/api/finance/payables/{item['id']}/pay",
+            headers=headers, json={"payment_method": "PIX"},
+        )
+        self.assertEqual(denied_admin_pay.status_code, 403)
 
         second = self.client.post("/api/finance/payables", headers=headers, json={
             "supplier_id": supplier.json()["id"], "description": "Título para cancelamento",
             "amount": "80.00", "due_date": "2026-12-22"
         })
         self.assertEqual(second.status_code, 201, second.text)
+        denied_admin_cancel = self.client.post(
+            f"/api/finance/payables/{second.json()['id']}/cancel", headers=headers
+        )
+        self.assertEqual(denied_admin_cancel.status_code, 403)
+
+        with SessionLocal() as db:
+            admin = db.scalar(select(User).where(
+                User.company_id == "empresa-a", User.username == "admin-finance"
+            ))
+            owner = User(
+                company_id="empresa-a", username="owner-finance",
+                password_hash=hash_password("owner-finance-pass"), role="owner",
+            )
+            db.add(owner)
+            db.flush()
+            grant_permission(db, owner, admin, "payable.pay", "Responsável financeiro autorizado")
+            grant_permission(db, owner, admin, "payable.cancel", "Responsável financeiro autorizado")
+
+        refreshed_login = self.client.post("/api/auth/login", json={
+            "company_id": "empresa-a", "username": "admin-finance", "password": "senha-finance"
+        })
+        self.assertEqual(refreshed_login.status_code, 200, refreshed_login.text)
+        headers = {"Authorization": "Bearer " + refreshed_login.json()["access_token"]}
+
+        paid = self.client.post(
+            f"/api/finance/payables/{item['id']}/pay",
+            headers=headers, json={"payment_method": "PIX"},
+        )
+        self.assertEqual(paid.status_code, 200, paid.text)
+        self.assertEqual(paid.json()["status"], "PAID")
+        self.assertEqual(paid.json()["payment_method"], "PIX")
+        duplicate = self.client.post(
+            f"/api/finance/payables/{item['id']}/pay",
+            headers=headers, json={"payment_method": "PIX"},
+        )
+        self.assertEqual(duplicate.status_code, 409)
+        invalid_payment = self.client.post(
+            f"/api/finance/payables/{item['id']}/pay", headers=headers, json={}
+        )
+        self.assertEqual(invalid_payment.status_code, 422)
+
         cancelled = self.client.post(
             f"/api/finance/payables/{second.json()['id']}/cancel", headers=headers
         )

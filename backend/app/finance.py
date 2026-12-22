@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from backend.app.database import get_db
+from backend.app.authorization import require_permission
 from backend.app.models import AccountsPayable, Supplier, User
 from backend.app.security import get_current_user
 
@@ -35,6 +36,7 @@ def _read(item: AccountsPayable):
 
 @router.post("", status_code=201)
 def create_payable(payload: PayableCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "payable.create", target_type="payable")
     supplier = db.scalar(select(Supplier).where(
         Supplier.id == payload.supplier_id, Supplier.company_id == user.company_id,
         Supplier.active.is_(True)
@@ -56,6 +58,7 @@ def create_payable(payload: PayableCreate, user: User = Depends(get_current_user
 def list_payables(status: Literal["OPEN", "PAID", "CANCELLED"] | None = None,
                   due_from: date | None = None, due_to: date | None = None,
                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "payable.read", target_type="payable")
     if due_from and due_to and due_from > due_to:
         raise HTTPException(status_code=422, detail="Data inicial maior que data final.")
     filters = [AccountsPayable.company_id == user.company_id]
@@ -73,8 +76,7 @@ def list_payables(status: Literal["OPEN", "PAID", "CANCELLED"] | None = None,
 @router.post("/{payable_id}/pay")
 def pay_payable(payable_id: int, payload: PayablePayment,
                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if user.role not in ("admin", "owner"):
-        raise HTTPException(status_code=403, detail="Somente administrador ou proprietário pode confirmar pagamentos.")
+    require_permission(user, db, "payable.pay", target_type="payable", target_id=str(payable_id))
     method = payload.payment_method.strip()
     if not method:
         raise HTTPException(status_code=422, detail="Informe a forma de pagamento.")
@@ -109,8 +111,7 @@ def pay_payable(payable_id: int, payload: PayablePayment,
 
 @router.post("/{payable_id}/cancel")
 def cancel_payable(payable_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if user.role not in ("admin", "owner"):
-        raise HTTPException(status_code=403, detail="Somente administrador ou proprietário pode cancelar títulos.")
+    require_permission(user, db, "payable.cancel", target_type="payable", target_id=str(payable_id))
     result = db.execute(
         update(AccountsPayable)
         .where(
