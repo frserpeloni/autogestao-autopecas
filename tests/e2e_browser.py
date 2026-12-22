@@ -169,7 +169,7 @@ def main():
                     {"type": "response", "status": response.status, "url": response.url}
                 ) if any(path in response.url for path in (
                     "/api/auth/permissions", "/api/auth/contexts", "/api/auth/context",
-                    "/api/products", "/api/suppliers", "/api/purchases"
+                    "/api/products", "/api/suppliers", "/api/purchases", "/api/cash-registers"
                 )) else None)
                 page.goto(BASE_URL, wait_until="networkidle")
 
@@ -302,6 +302,8 @@ def main():
                       contextPanelClass: document.querySelector("#context-panel")?.className || "",
                       appPanelClass: document.querySelector("#app-panel")?.className || "",
                       activeContext: document.querySelector("#active-context")?.innerText || "",
+                      refreshTrace: window.__autogestaoRefreshTrace || [],
+                      permissions: window.__autogestaoPermissions || [],
                       selectedBranch: document.querySelector("#context-branch")?.selectedOptions?.[0]?.text || "",
                       selectedPos: document.querySelector("#context-pos")?.selectedOptions?.[0]?.text || "",
                       savedContext: localStorage.getItem("autogestao_context"),

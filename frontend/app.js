@@ -21,7 +21,17 @@ function openPurchaseReceiptForm(p){state.receivingPurchaseId=p.id;state.receivi
 function closePurchaseReceiptForm(){$("#purchase-receive-panel").classList.add("hidden");state.receivingPurchaseId=null;state.receivingIdempotencyKey=null;}
 $("#purchase-receive-cancel").addEventListener("click",closePurchaseReceiptForm);
 $("#purchase-receive-form").addEventListener("submit",async e=>{e.preventDefault();if(!state.receivingPurchaseId)return;try{const items=[...document.querySelectorAll(".purchase-receive-row")].map(row=>({purchase_item_id:Number(row.dataset.purchaseItemId),quantity:row.querySelector(".purchase-receive-quantity").value})).filter(item=>Number(item.quantity)>0);if(!items.length)throw new Error("Informe ao menos uma quantidade para receber.");const notes=$("#purchase-receive-notes").value.trim();const p=await api("/api/purchases/"+state.receivingPurchaseId+"/receive",{method:"POST",body:JSON.stringify({items,notes:notes||null,idempotency_key:state.receivingIdempotencyKey})});$("#purchase-result").textContent=p.status==="RECEIVED"?"Compra "+p.number+" totalmente recebida.":"Recebimento parcial da compra "+p.number+" registrado. Saldo pendente atualizado.";closePurchaseReceiptForm();await loadPurchases();notice("Recebimento registrado na filial e no PDV ativos.");}catch(err){notice(err.message,true)}});
-async function refresh(){if(hasPermission("product.read"))await loadProducts();if(hasPermission("supplier.manage"))await loadSuppliers();if(hasPermission("purchase.read"))await loadPurchases();renderPosOptions();if(hasPermission("cash.read.own_pos"))await refreshCashRegister();if(hasPermission("sale.create"))renderPosCart();showApp(true)}
+async function refresh(){
+ const trace=window.__autogestaoRefreshTrace=[];
+ const step=async(name,operation)=>{trace.push({step:name,status:"started"});try{const value=await operation();trace.push({step:name,status:"completed"});return value}catch(error){trace.push({step:name,status:"failed",error:String(error&&error.message||error)});throw error}};
+ if(hasPermission("product.read"))await step("loadProducts",loadProducts);
+ if(hasPermission("supplier.manage"))await step("loadSuppliers",loadSuppliers);
+ if(hasPermission("purchase.read"))await step("loadPurchases",loadPurchases);
+ await step("renderPosOptions",()=>renderPosOptions());
+ if(hasPermission("cash.read.own_pos"))await step("refreshCashRegister",refreshCashRegister);
+ if(hasPermission("sale.create"))await step("renderPosCart",()=>renderPosCart());
+ await step("showApp",()=>showApp(true));
+}
 $("#login-form").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/auth/login",{method:"POST",body:JSON.stringify(formData(e.target))});state.token=d.access_token;localStorage.setItem("autogestao_token",state.token);await refresh();notice("Acesso autorizado.")}catch(err){notice(err.message,true)}});
 $("#logout").onclick=()=>{state.token="";localStorage.removeItem("autogestao_token");showApp(false)};
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("hidden",x.id!=="tab-"+b.dataset.tab));notice("");if(b.dataset.tab==="discounts")loadDiscountLimits();if(b.dataset.tab==="sales")loadSales();if(b.dataset.tab==="payables")loadPayables()});
