@@ -295,6 +295,7 @@ def main():
                 page.get_by_role("button", name="Fechar caixa").click()
                 page.get_by_text("Fechamento registrado.").wait_for()
                 page.get_by_text("Fechamento do caixa #1").wait_for()
+                previous_context_token = page.evaluate("localStorage.getItem('autogestao_token')")
                 page.get_by_role("button", name="Trocar filial / PDV").click()
                 page.locator("#context-panel").wait_for(state="visible")
                 page.locator("#context-branch").select_option(label="02 · Filial 2")
@@ -322,6 +323,19 @@ def main():
                     raise
 
                 previous_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                previous_token_status = page.evaluate(
+                    """async token => {
+                      const response = await fetch('/api/auth/permissions', {
+                        headers: { Authorization: 'Bearer ' + token }
+                      });
+                      return response.status;
+                    }""",
+                    previous_context_token,
+                )
+                assert previous_token_status == 401, (
+                    "Token anterior deveria ser revogado após a troca de filial/PDV, "
+                    f"recebeu HTTP {previous_token_status}"
+                )
                 page.get_by_role("button", name="Sair").click()
                 page.locator("#login-panel").wait_for(state="visible")
                 status = page.evaluate(
