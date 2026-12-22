@@ -4,7 +4,7 @@ on:
   push:
     branches: [develop]
   pull_request:
-    branches: [develop, feature/authorization-foundation-20261205]
+    branches: [develop, feature/authorization-foundation-20261205, feature/company-branch-pos-context-20261205-v2]
   workflow_dispatch:
 
 permissions:
