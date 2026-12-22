@@ -161,10 +161,12 @@ def main():
                 && state.idempotency_keys[0] === "diversos-e2e-001"
                 && state.idempotency_keys[1] === "diversos-e2e-001"
                 && result.ok && result.items.length === 0;
-              if (complete) window.__diversosRetrySnapshot = state;
               return complete;
             }""", timeout=5000)
-            posted = page.evaluate("() => window.__diversosRetrySnapshot.idempotency_keys")
+            posted = page.evaluate("""async () => {
+              const state = await (await fetch("/__test_state?verify=" + Date.now(), {cache:"no-store"})).json();
+              return state.idempotency_keys;
+            }""")
             assert not page_errors, f"Browser error during manual retry: {page_errors!r}"
             assert posted == ["diversos-e2e-001", "diversos-e2e-001"], f"Retry changed idempotency key: {posted!r}"
 
