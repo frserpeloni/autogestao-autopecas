@@ -5,7 +5,6 @@ $Stage = Join-Path $env:TEMP ("sermax-autogestao-installer-" + [guid]::NewGuid()
 $App = Join-Path $Stage "app"
 $Runtime = Join-Path $Stage "runtime"
 $Payload = Join-Path $Stage "payload.zip"
-$Setup = Join-Path $Dist "SERMAX-AUTOGESTAO-INSTALAR.exe"
 $Portable = Join-Path $Dist "SERMAX-AUTOGESTAO-PORTATIL.zip"
 $PythonVersion = "3.12.10"
 $EmbeddedUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip"
@@ -36,59 +35,20 @@ try {
     Compress-Archive -Path (Join-Path $PortableStage "*") -DestinationPath $Portable -CompressionLevel Optimal
 
     Compress-Archive -Path (Join-Path $PortableStage "*") -DestinationPath $Payload -CompressionLevel Optimal
-    $InstallSource = Join-Path $Stage "installer-source"
-    New-Item -ItemType Directory -Force -Path $InstallSource | Out-Null
-    Copy-Item -LiteralPath $Payload -Destination (Join-Path $InstallSource "payload.zip") -Force
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "install_windows.cmd") -Destination (Join-Path $InstallSource "install_windows.cmd") -Force
-
-    $Sed = Join-Path $Stage "sermax-installer.sed"
-    $SourcePath = $InstallSource
-    $SetupPath = $Setup
-    @"
-[Version]
-Class=IEXPRESS
-SEDVersion=3
-[Options]
-PackagePurpose=InstallApp
-ShowInstallProgramWindow=1
-HideExtractAnimation=1
-UseLongFileName=1
-InsideCompressed=1
-CAB_FixedSize=0
-CAB_ResvCodeSigning=0
-RebootMode=N
-InstallPrompt=
-DisplayLicense=
-FinishMessage=SERMAX AUTOGESTAO instalado.
-TargetName="$SetupPath"
-FriendlyName=SERMAX AUTOGESTAO
-AppLaunched=install_windows.cmd
-PostInstallCmd=<None>
-AdminQuietInstCmd=
-UserQuietInstCmd=
-SourceFiles=SourceFiles
-[SourceFiles]
-SourceFiles0="$SourcePath"
-[SourceFiles0]
-%FILE0%=
-%FILE1%=
-[Strings]
-FILE0="payload.zip"
-FILE1="install_windows.cmd"
-"@ | Set-Content -LiteralPath $Sed -Encoding Ascii
-
-    $IExpress = Join-Path $env:WINDIR "System32\iexpress.exe"
-    if (-not (Test-Path $IExpress)) { throw "IExpress não está disponível neste runner Windows." }
-    & $IExpress /N /Q $Sed
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Setup)) {
-        Write-Host "IExpress exit code: $LASTEXITCODE"
-        if (Test-Path $Setup) { Remove-Item -LiteralPath $Setup -Force }
-        throw "Falha ao gerar o instalador autoextraível. Consulte o log detalhado do IExpress em $env:TEMP. "
-    }
+    $Installer = Join-Path $Dist "SERMAX-AUTOGESTAO-INSTALAR.cmd"
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "install_windows.cmd") -Destination $Installer -Force
+    $PackageStage = Join-Path $Stage "package"
+    New-Item -ItemType Directory -Force -Path $PackageStage | Out-Null
+    Copy-Item -LiteralPath $Installer -Destination $PackageStage -Force
+    Copy-Item -LiteralPath $Portable -Destination (Join-Path $PackageStage "payload.zip") -Force
+    $Package = Join-Path $Dist "SERMAX-AUTOGESTAO-INSTALADOR.zip"
+    if (Test-Path $Package) { Remove-Item -LiteralPath $Package -Force }
+    Compress-Archive -Path (Join-Path $PackageStage "*") -DestinationPath $Package -CompressionLevel Optimal
 
     & (Join-Path $Runtime "python.exe") -c "import fastapi, sqlalchemy, alembic, uvicorn; print('runtime-ok')"
     if ($LASTEXITCODE -ne 0) { throw "O runtime interno não conseguiu importar as dependências principais." }
-    Write-Host "Instalador gerado: $Setup" -ForegroundColor Green
+    Write-Host "Instalador gerado: $Installer" -ForegroundColor Green
+    Write-Host "Pacote de instalação gerado: $Package" -ForegroundColor Green
     Write-Host "Pacote portátil gerado: $Portable" -ForegroundColor Green
 }
 finally {
