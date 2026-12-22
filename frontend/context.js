@@ -48,7 +48,8 @@
       pos: "sale.create",
       sales: "sale.read",
       discounts: "discount.limit.manage",
-      payables: "payable.read"
+      payables: "payable.read",
+      users: "user.manage"
     };
     document.querySelectorAll("nav button[data-tab]").forEach(button => {
       const permission = tabPermissions[button.dataset.tab];
@@ -63,6 +64,7 @@
       ["#purchase-receive-panel", "purchase.receive"],
       ["#discount-limit-form", "discount.limit.manage"],
       ["#payable-form", "payable.create"],
+      ["#permission-grant-form", "user.manage"],
       ["#pos-add-form", "sale.create"],
       ["#cash-open", "cash.open"],
       ["#cash-movement-form", "cash.movement.create"]
