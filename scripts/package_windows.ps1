@@ -80,7 +80,11 @@ FILE1="install_windows.cmd"
     $IExpress = Join-Path $env:WINDIR "System32\iexpress.exe"
     if (-not (Test-Path $IExpress)) { throw "IExpress não está disponível neste runner Windows." }
     & $IExpress /N /Q $Sed
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Setup)) { throw "Falha ao gerar o instalador autoextraível." }
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Setup)) {
+        Write-Host "IExpress exit code: $LASTEXITCODE"
+        if (Test-Path $Setup) { Remove-Item -LiteralPath $Setup -Force }
+        throw "Falha ao gerar o instalador autoextraível. Consulte o log detalhado do IExpress em $env:TEMP. "
+    }
 
     & (Join-Path $Runtime "python.exe") -c "import fastapi, sqlalchemy, alembic, uvicorn; print('runtime-ok')"
     if ($LASTEXITCODE -ne 0) { throw "O runtime interno não conseguiu importar as dependências principais." }
