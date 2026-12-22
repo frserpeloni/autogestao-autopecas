@@ -8,8 +8,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from alembic import command
-from alembic.config import Config
+import subprocess
 from sqlalchemy import select
 
 from backend.app.database import SessionLocal
@@ -32,8 +31,8 @@ def main():
     if len(password) < 12:
         raise SystemExit("A senha inicial deve ter pelo menos 12 caracteres.")
 
-    alembic_config = Config(str(PROJECT_ROOT / "alembic.ini"))
-    command.upgrade(alembic_config, "head")
+    prepare_script = PROJECT_ROOT / "scripts" / "prepare_database.py"
+    subprocess.run([sys.executable, str(prepare_script)], cwd=PROJECT_ROOT, check=True)
     with SessionLocal() as db:
         existing = db.scalar(select(User).where(
             User.company_id == company_id,

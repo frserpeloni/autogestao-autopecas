@@ -149,6 +149,11 @@
           <button type="submit">Registrar DIVERSOS</button>
         </form>
         <p id="diversos-entry-result" class="result">O lançamento exige caixa aberto e permissão específica.</p>
+        <section id="diversos-offline-queue" class="pos-offline-queue hidden" aria-live="polite">
+          <strong>Lançamentos DIVERSOS aguardando sincronização</strong>
+          <ul id="diversos-offline-list"></ul>
+          <button type="button" id="diversos-offline-sync" class="secondary">Sincronizar DIVERSOS pendentes</button>
+        </section>
         <div class="pos-section-heading"><h3>Vendas aguardando identificação</h3><button type="button" id="diversos-refresh" class="secondary">Atualizar</button></div>
         <div class="table-wrap"><table><thead><tr><th>Venda</th><th>Data</th><th>Operador</th><th>Caixa</th><th>Valor original</th><th>Status</th><th>Ação</th></tr></thead><tbody id="diversos-pending-list"></tbody></table></div>
         <section id="diversos-reconcile-panel" class="panel hidden">
@@ -189,5 +194,5 @@
     <footer>Versão de homologação. Não usar para vendas reais ou emissão fiscal.</footer>
   </main>
   <script>window.__autogestaoStartupToken=localStorage.getItem("autogestao_token")||"";if(window.__autogestaoStartupToken)localStorage.removeItem("autogestao_token");</script>
-  <script src="/offline-store.js"></script><script src="/app.js"></script><script src="/context.js"></script>
+  <script src="/offline-store.js"></script><script src="/diversos-offline.js"></script><script src="/app.js"></script><script src="/context.js"></script>
 </body></html>
