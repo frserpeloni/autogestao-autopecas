@@ -144,12 +144,13 @@ def main():
             cwd=ROOT, env=env, check=True,
         )
         seed_operational_context(python, env)
+        server_log_path = Path(temp_dir) / "server.log"
+        server_log = server_log_path.open("w", encoding="utf-8")
         server = subprocess.Popen(
             [python, "-m", "uvicorn", "backend.app.main:app",
              "--host", "127.0.0.1", "--port", "8765"],
             cwd=ROOT, env=env,
-            # Uvicorn access logs must not block the server on an unread PIPE.
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdout=server_log, stderr=subprocess.STDOUT, text=True,
         )
         try:
             wait_for_server(server)
@@ -367,12 +368,16 @@ def main():
                     assert not page.locator(selector).is_visible()
                 browser.close()
         finally:
-            server.terminate()
-            try:
-                server.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
+            if server.poll() is None:
+                server.terminate()
+                try:
+                    server.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait(timeout=5)
+            if not server_log.closed:
+                server_log.flush()
+                server_log.close()
 
 
 if __name__ == "__main__":
