@@ -322,6 +322,20 @@ def main():
                     raise
 
                 previous_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                switched_token = page.evaluate("localStorage.getItem('autogestao_token')")
+                previous_token_status = page.evaluate(
+                    """async token => {
+                      const response = await fetch('/api/auth/permissions', {
+                        headers: { Authorization: 'Bearer ' + token }
+                      });
+                      return response.status;
+                    }""",
+                    previous_token,
+                )
+                assert previous_token_status == 401, (
+                    "Token anterior deveria ser revogado após a troca de filial/PDV, "
+                    f"recebeu HTTP {previous_token_status}"
+                )
                 page.get_by_role("button", name="Sair").click()
                 page.locator("#login-panel").wait_for(state="visible")
                 status = page.evaluate(
