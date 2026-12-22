@@ -762,7 +762,7 @@ class ProductApiTests(unittest.TestCase):
             f"/api/cash-registers/{opened2.json()['id']}/close",
             headers=headers["admin_pos1"],
         )
-        self.assertEqual(wrong_close.status_code, 409)
+        self.assertEqual(wrong_close.status_code, 404)
         close1 = self.client.post(
             f"/api/cash-registers/{opened1.json()['id']}/close",
             headers=headers["admin_pos1"],
@@ -952,6 +952,90 @@ class ProductApiTests(unittest.TestCase):
         self.assertEqual(created.status_code, 403)
         received = self.client.post("/api/purchases/1/receive", headers=headers)
         self.assertEqual(received.status_code, 403)
+
+    def test_cash_close_requires_owner_admin_reason_for_other_employee(self):
+        from sqlalchemy import select
+        from backend.app.database import SessionLocal
+        from backend.app.models import Company, Branch, PointOfSale, User, UserBranchAccess
+        from backend.app.security import hash_password, issue_context_token
+
+        with SessionLocal() as db:
+            if db.get(Company, "empresa-a") is None:
+                db.add(Company(id="empresa-a", display_name="Empresa A", active=True))
+                db.flush()
+            admin = db.scalar(select(User).where(
+                User.company_id == "empresa-a", User.username == "admin"
+            ))
+            operator = User(
+                company_id="empresa-a", username="operador-fechamento",
+                password_hash=hash_password("senha-operador-fechamento"), role="operator",
+            )
+            db.add(operator)
+            db.flush()
+            branch = Branch(company_id="empresa-a", code="CLOSE-01", name="Filial Fechamento")
+            db.add(branch)
+            db.flush()
+            pos = PointOfSale(
+                company_id="empresa-a", branch_id=branch.id,
+                code="CLOSE-PDV-01", name="PDV Fechamento",
+            )
+            db.add(pos)
+            db.flush()
+            for target in (admin, operator):
+                db.add(UserBranchAccess(
+                    company_id="empresa-a", user_id=target.id, branch_id=branch.id,
+                    granted_by_user_id=admin.id, reason="Teste de fechamento autorizado",
+                    created_at=datetime.now(timezone.utc),
+                ))
+            admin_token = issue_context_token(admin, branch, pos, db)
+            operator_token = issue_context_token(operator, branch, pos, db)
+            db.commit()
+
+        admin_headers = {"Authorization": "Bearer " + admin_token}
+        operator_headers = {"Authorization": "Bearer " + operator_token}
+
+        operator_open = self.client.post(
+            "/api/cash-registers", headers=operator_headers,
+            json={"opening_float": "30.00"},
+        )
+        self.assertEqual(operator_open.status_code, 201, operator_open.text)
+        register_id = operator_open.json()["id"]
+
+        missing_reason = self.client.post(
+            f"/api/cash-registers/{register_id}/close",
+            headers=admin_headers,
+        )
+        self.assertEqual(missing_reason.status_code, 422, missing_reason.text)
+
+        authorized_close = self.client.post(
+            f"/api/cash-registers/{register_id}/close",
+            headers=admin_headers,
+            json={"reason": "Funcionário ausente, fechamento autorizado pelo proprietário."},
+        )
+        self.assertEqual(authorized_close.status_code, 200, authorized_close.text)
+        self.assertEqual(authorized_close.json()["closed_by"], "admin")
+        self.assertEqual(
+            authorized_close.json()["close_reason"],
+            "Funcionário ausente, fechamento autorizado pelo proprietário.",
+        )
+
+        admin_open = self.client.post(
+            "/api/cash-registers", headers=admin_headers,
+            json={"opening_float": "40.00"},
+        )
+        self.assertEqual(admin_open.status_code, 201, admin_open.text)
+        denied_operator_close = self.client.post(
+            f"/api/cash-registers/{admin_open.json()['id']}/close",
+            headers=operator_headers,
+        )
+        self.assertEqual(denied_operator_close.status_code, 403, denied_operator_close.text)
+
+        own_close = self.client.post(
+            f"/api/cash-registers/{admin_open.json()['id']}/close",
+            headers=admin_headers,
+        )
+        self.assertEqual(own_close.status_code, 200, own_close.text)
+        self.assertIsNone(own_close.json()["close_reason"])
 
 if __name__ == "__main__":
     unittest.main()
