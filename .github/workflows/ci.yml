@@ -86,9 +86,9 @@ jobs:
         shell: pwsh
         run: |
           .\\scripts\\package_windows.ps1
-          if (-not (Test-Path "dist/SERMAX-AUTOGESTAO-INSTALAR.exe")) { throw "O instalador EXE não foi gerado." }
-          if (-not (Test-Path "dist/SERMAX-AUTOGESTAO-PORTATIL.zip")) { throw "O pacote portátil não foi gerado." }
-          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "dist/SERMAX-AUTOGESTAO-PORTATIL.zip"))
+          if (-not (Test-Path "dist/SERMAX-AUTOGESTAO-INSTALAR.cmd")) { throw "O instalador EXE não foi gerado." }
+          if (-not (Test-Path "dist/SERMAX-AUTOGESTAO-INSTALADOR.zip")) { throw "O pacote portátil não foi gerado." }
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "dist/SERMAX-AUTOGESTAO-INSTALADOR.zip"))
           try {
             $names = $archive.Entries.FullName | ForEach-Object { $_ -replace '\\\\', '/' }
             foreach ($required in @("app/scripts/launch_windows.ps1", "app/alembic.ini", "runtime/python.exe", "runtime/python312.zip", "runtime/Lib/site-packages/fastapi/__init__.py")) {
