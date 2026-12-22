@@ -64,8 +64,7 @@ def logout(
 
 @app.get("/api/users/discount-limits")
 def list_discount_limits(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if user.role not in ("admin", "owner"):
-        raise HTTPException(status_code=403, detail="Somente administrador ou proprietário pode consultar limites de desconto.")
+    require_permission(user, db, "discount.limit.manage", target_type="discount_limits")
     users = db.scalars(select(User).where(User.company_id == user.company_id).order_by(User.username))
     return [{"id": item.id, "username": item.username, "role": item.role,
              "discount_limit_pct": str(item.discount_limit_pct), "active": item.active}
@@ -75,8 +74,7 @@ def list_discount_limits(user: User = Depends(get_current_user), db: Session = D
 @app.patch("/api/users/{user_id}/discount-limit")
 def update_discount_limit(user_id: int, payload: DiscountLimitUpdate,
                           user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if user.role not in ("admin", "owner"):
-        raise HTTPException(status_code=403, detail="Somente administrador ou proprietário pode alterar limites de desconto.")
+    require_permission(user, db, "discount.limit.manage", target_type="user", target_id=str(user_id))
     target = db.scalar(select(User).where(User.id == user_id, User.company_id == user.company_id))
     if target is None:
         raise HTTPException(status_code=404, detail="Funcionário não encontrado nesta empresa.")
@@ -89,6 +87,7 @@ def update_discount_limit(user_id: int, payload: DiscountLimitUpdate,
 
 @app.post("/api/products", response_model=ProductRead, status_code=201)
 def create_product(payload: ProductCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "product.create", target_type="product")
     product = Product(company_id=user.company_id, **payload.model_dump())
     db.add(product)
     try:
@@ -101,10 +100,12 @@ def create_product(payload: ProductCreate, user: User = Depends(get_current_user
 
 @app.get("/api/products", response_model=list[ProductRead])
 def list_products(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "product.read", target_type="product")
     return list(db.scalars(select(Product).where(Product.company_id == user.company_id).order_by(Product.id)))
 
 @app.get("/api/products/{product_id}", response_model=ProductRead)
 def get_product(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "product.read", target_type="product", target_id=str(product_id))
     product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
     if product is None:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
@@ -112,6 +113,7 @@ def get_product(product_id: int, user: User = Depends(get_current_user), db: Ses
 
 @app.post("/api/products/{product_id}/applications", response_model=VehicleApplicationRead, status_code=201)
 def add_application(product_id: int, payload: VehicleApplicationCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "product.update", target_type="product", target_id=str(product_id))
     product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
     if product is None:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
@@ -123,6 +125,7 @@ def add_application(product_id: int, payload: VehicleApplicationCreate, user: Us
 
 @app.get("/api/products/{product_id}/applications", response_model=list[VehicleApplicationRead])
 def list_applications(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "product.read", target_type="product", target_id=str(product_id))
     product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
     if product is None:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
@@ -130,6 +133,7 @@ def list_applications(product_id: int, user: User = Depends(get_current_user), d
 
 @app.post("/api/products/{product_id}/inventory/movements", response_model=InventoryMovementRead, status_code=201)
 def create_inventory_movement(product_id: int, payload: InventoryMovementCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "inventory.adjust", target_type="product", target_id=str(product_id))
     # Acquire a write lock on the product row before reading its ledger.
     # UPDATE ... SET id=id serializes concurrent movements in SQLite and
     # retains row-level locking semantics in PostgreSQL.
@@ -168,6 +172,7 @@ def create_inventory_movement(product_id: int, payload: InventoryMovementCreate,
 
 @app.get("/api/products/{product_id}/stock", response_model=ProductStockRead)
 def get_product_stock(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "inventory.read", target_type="product", target_id=str(product_id))
     product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
     if product is None:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
@@ -180,6 +185,7 @@ def get_product_stock(product_id: int, user: User = Depends(get_current_user), d
 
 @app.get("/api/products/{product_id}/inventory/movements", response_model=list[InventoryMovementRead])
 def list_inventory_movements(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "inventory.movement.read", target_type="product", target_id=str(product_id))
     product = db.scalar(select(Product).where(Product.id == product_id, Product.company_id == user.company_id))
     if product is None:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
@@ -191,6 +197,7 @@ def list_inventory_movements(product_id: int, user: User = Depends(get_current_u
 
 @app.post("/api/suppliers", response_model=SupplierRead, status_code=201)
 def create_supplier(payload: SupplierCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "supplier.manage", target_type="supplier")
     supplier = Supplier(company_id=user.company_id, **payload.model_dump())
     db.add(supplier)
     try:
@@ -203,6 +210,7 @@ def create_supplier(payload: SupplierCreate, user: User = Depends(get_current_us
 
 @app.get("/api/suppliers", response_model=list[SupplierRead])
 def list_suppliers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "supplier.manage", target_type="supplier")
     return list(db.scalars(select(Supplier).where(
         Supplier.company_id == user.company_id,
         Supplier.active.is_(True)
@@ -860,6 +868,7 @@ def close_cash_register(
 
 @app.post("/api/sales", status_code=201)
 def create_sale(payload: SaleCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_permission(user, db, "sale.create", target_type="sale")
     branch_id, pos_id = _operational_scope(user)
     existing = db.scalar(select(Sale).where(
         Sale.company_id == user.company_id, Sale.idempotency_key == payload.idempotency_key
@@ -924,7 +933,9 @@ def create_sale(payload: SaleCreate, user: User = Depends(get_current_user), db:
 
     discount_pct = (discount_total / subtotal * Decimal("100")) if subtotal else Decimal("0")
     authorizer = None
-    if discount_pct > Decimal(user.discount_limit_pct):
+    if discount_total > 0 and discount_pct <= Decimal(user.discount_limit_pct):
+        require_permission(user, db, "sale.discount.within_limit", target_type="sale", target_id=payload.idempotency_key)
+    elif discount_pct > Decimal(user.discount_limit_pct):
         if not payload.discount_authorizer_username or not payload.discount_authorizer_password:
             db.rollback()
             raise HTTPException(status_code=403, detail="Desconto acima do limite. Autorização de responsável necessária.")
@@ -937,6 +948,10 @@ def create_sale(payload: SaleCreate, user: User = Depends(get_current_user), db:
         if approver is None or not verify_password(payload.discount_authorizer_password, approver.password_hash):
             db.rollback()
             raise HTTPException(status_code=403, detail="Autorização de desconto inválida.")
+        require_permission(
+            approver, db, "sale.discount.override",
+            target_type="sale", target_id=payload.idempotency_key,
+        )
         authorizer = approver.username
 
     for item, product, unit_price, line_total in calculated_items:
@@ -1000,6 +1015,7 @@ def list_sales(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    require_permission(user, db, "sale.read", target_type="sales")
     if limit < 1 or limit > 200 or offset < 0:
         raise HTTPException(status_code=422, detail="Paginação inválida.")
     if date_from and date_to and date_from > date_to:
@@ -1030,6 +1046,7 @@ def sales_management_report(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    require_permission(user, db, "report.branch.read", target_type="sales_report")
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="A data inicial deve ser anterior ou igual à data final.")
 
