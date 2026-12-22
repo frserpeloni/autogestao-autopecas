@@ -117,10 +117,13 @@ async function refresh(){
  const step=async(name,operation)=>{trace.push({step:name,status:"started"});try{const value=await operation();trace.push({step:name,status:"completed"});return value}catch(error){trace.push({step:name,status:"failed",error:String(error&&error.message||error)});throw error}};
  if(hasPermission("product.read"))await step("loadProducts",loadProducts);
  if(hasPermission("supplier.manage"))await step("loadSuppliers",loadSuppliers);
+ if(hasPermission("inventory.read")&&!hasPermission("product.read"))await step("loadStockSelection",async()=>{const products=await api("/api/selection/products");fillSelect("#stock-product",products,p=>p.sku+" · "+p.description);if(products.length)await loadStockBalance(products[0].id)});
+ if((hasPermission("purchase.create")||hasPermission("payable.create"))&&!hasPermission("supplier.manage"))await step("loadSupplierSelection",async()=>{const suppliers=await api("/api/selection/suppliers");if(hasPermission("purchase.create"))fillSelect("#purchase-supplier",suppliers,s=>s.name);if(hasPermission("payable.create"))fillSelect("#payable-supplier",suppliers,s=>s.name)});
+ if(hasPermission("purchase.create")&&!hasPermission("product.read"))await step("loadPurchaseProductSelection",async()=>{state.products=await api("/api/selection/products");populatePurchaseProductSelects()});
  if(hasPermission("purchase.read"))await step("loadPurchases",loadPurchases);
  if(hasPermission("user.manage"))await step("loadPermissionUsers",loadPermissionUsers);
  await step("renderPosOptions",()=>renderPosOptions());
- if(hasPermission("cash.read.own_pos"))await step("refreshCashRegister",refreshCashRegister);
+ if(hasPermission("cash.read.own_pos")||hasPermission("cash.close.own")||hasPermission("cash.close.others"))await step("refreshCashRegister",refreshCashRegister);
  if(hasPermission("sale.create"))await step("renderPosCart",()=>renderPosCart());
  await step("showApp",()=>showApp(true));
 }
@@ -216,10 +219,11 @@ function renderPosOptions(){
  $("#pos-product-options").innerHTML=state.products.map(p=>'<option value="'+esc(p.sku)+'">'+esc(p.description+" | "+(p.barcode||"sem código"))+'</option>').join("");
 }
 async function refreshCashRegister(){
- const current=await api("/api/cash-registers/current");
+ const canRead=hasPermission("cash.read.own_pos");
+ const current=await api(canRead?"/api/cash-registers/current":"/api/cash-registers/closable");
  state.registerId=current.id||null;
- $("#cash-status").textContent=current.status==="OPEN"?"Caixa #"+current.id+" aberto por "+current.opened_by+" desde "+new Date(current.opened_at).toLocaleString("pt-BR"):"Caixa fechado.";
- $("#cash-open").disabled=!!state.registerId;
+ if(canRead)$("#cash-status").textContent=current.status==="OPEN"?"Caixa #"+current.id+" aberto por "+current.opened_by+" desde "+new Date(current.opened_at).toLocaleString("pt-BR"):"Caixa fechado.";
+ $("#cash-open").disabled=!hasPermission("cash.open")||!!state.registerId;
  $("#cash-close").disabled=!state.registerId;
 }
 $("#cash-open").addEventListener("click",async()=>{
