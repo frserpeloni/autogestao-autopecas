@@ -148,7 +148,8 @@ def main():
             [python, "-m", "uvicorn", "backend.app.main:app",
              "--host", "127.0.0.1", "--port", "8765"],
             cwd=ROOT, env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            # Uvicorn access logs must not block the server on an unread PIPE.
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         try:
             wait_for_server(server)
