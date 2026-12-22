@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
 from backend.app.models import CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, Sale, SaleItem, SalePayment, Supplier, User, VehicleApplication
 from backend.app.schemas import CashMovementCreate, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
-from backend.app.security import bearer, get_current_user, issue_token, revoke_session, verify_password
+from backend.app.security import bearer, get_authenticated_user, get_current_user, issue_token, revoke_session, verify_password
 from backend.app.finance import router as finance_router
 from backend.app.organization import router as organization_router
 
@@ -51,7 +51,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 @app.post("/api/auth/logout")
 def logout(
     credentials=Depends(bearer),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     if credentials is None or credentials.scheme.lower() != "bearer":
