@@ -149,8 +149,8 @@
       localStorage.setItem("autogestao_token", state.token);
       localStorage.setItem("autogestao_context", JSON.stringify({ branch_id: branchId, pos_id: posId }));
       contextPanel.classList.add("hidden");
-      await originalRefresh();
       await applyPermissionVisibility();
+      await originalRefresh();
       contextLabel.textContent = "Empresa: " + result.context.company_id + " | Filial: " + result.context.branch_name + " | PDV: " + result.context.pos_name;
       changeContextButton.hidden = false;
       notice(previousRevoked || !previousToken
@@ -174,8 +174,8 @@
       return;
     }
     if (payload.typ === "operational") {
-      await originalRefresh();
       await applyPermissionVisibility();
+      await originalRefresh();
       const saved = JSON.parse(localStorage.getItem("autogestao_context") || "{}");
       contextLabel.textContent = "Sessão operacional ativa | PDV #" + (saved.pos_id || payload.pos_id);
       contextPanel.classList.add("hidden");
