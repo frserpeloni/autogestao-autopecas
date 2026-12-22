@@ -84,6 +84,41 @@ with SessionLocal() as db:
         db.flush()
     if not has_permission(user, db, "inventory.adjust"):
         grant_permission(db, owner, user, "inventory.adjust", "Permissão de ajuste concedida para homologação E2E")
+    operator = db.scalar(select(User).where(User.company_id == "tiger", User.username == "operator-e2e"))
+    if operator is None:
+        operator = User(
+            company_id="tiger", username="operator-e2e",
+            password_hash=hash_password("Operator-E2E-Password-2026!"), role="operator",
+        )
+        db.add(operator)
+        db.flush()
+    operator_access = db.scalar(select(UserBranchAccess).where(
+        UserBranchAccess.company_id == "tiger",
+        UserBranchAccess.user_id == operator.id,
+        UserBranchAccess.branch_id == branch.id,
+        UserBranchAccess.revoked_at.is_(None),
+    ))
+    if operator_access is None:
+        db.add(UserBranchAccess(
+            company_id="tiger", user_id=operator.id, branch_id=branch.id,
+            granted_by_user_id=user.id, reason="Acesso de operador no E2E",
+            created_at=datetime.now(timezone.utc),
+        ))
+    operator = db.scalar(select(User).where(User.company_id == "tiger", User.username == "operator-e2e"))
+    if operator is None:
+        operator = User(company_id="tiger", username="operator-e2e",
+                        password_hash=hash_password("Operator-E2E-Password-2026!"), role="operator")
+        db.add(operator)
+        db.flush()
+    primary_branch = db.scalar(select(Branch).where(Branch.company_id == "tiger", Branch.code == "01"))
+    operator_access = db.scalar(select(UserBranchAccess).where(
+        UserBranchAccess.company_id == "tiger", UserBranchAccess.user_id == operator.id,
+        UserBranchAccess.branch_id == primary_branch.id, UserBranchAccess.revoked_at.is_(None),
+    ))
+    if operator_access is None:
+        db.add(UserBranchAccess(company_id="tiger", user_id=operator.id, branch_id=primary_branch.id,
+                                granted_by_user_id=user.id, reason="Acesso de operador no E2E",
+                                created_at=datetime.now(timezone.utc)))
     db.commit()
 """
     subprocess.run([python, "-c", seed_code], cwd=ROOT, env=env, check=True)
@@ -242,6 +277,23 @@ def main():
                     previous_token,
                 )
                 assert status == 401, f"Token deveria estar revogado, recebeu HTTP {status}"
+
+                page.get_by_label("Empresa / Código").fill("tiger")
+                page.get_by_label("Usuário").fill("operator-e2e")
+                page.get_by_label("Senha").fill("Operator-E2E-Password-2026!")
+                page.get_by_role("button", name="Entrar").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="01 · Matriz")
+                page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                page.locator("#app-panel").wait_for(state="visible")
+                for tab in ("products", "stock", "pos", "sales"):
+                    page.locator(f'nav button[data-tab="{tab}"]').wait_for(state="visible")
+                for tab in ("suppliers", "purchases", "discounts", "payables"):
+                    assert not page.locator(f'nav button[data-tab="{tab}"]').is_visible()
+                for selector in ("#product-form", "#stock-form", "#supplier-form", "#purchase-form",
+                                  "#discount-limit-form", "#payable-form", "#cash-close-reason"):
+                    assert not page.locator(selector).is_visible()
                 browser.close()
         finally:
             server.terminate()
