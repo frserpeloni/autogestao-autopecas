@@ -293,7 +293,23 @@ def main():
                 page.locator("#context-branch").select_option(label="02 · Filial 2")
                 page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
                 page.get_by_role("button", name="Entrar no PDV").click()
-                page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for()
+                try:
+                    page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for(timeout=15000)
+                except Exception:
+                    diagnostics = page.evaluate("""() => ({
+                      notice: document.querySelector("#notice")?.innerText || "",
+                      contextResult: document.querySelector("#context-result")?.innerText || "",
+                      contextPanelClass: document.querySelector("#context-panel")?.className || "",
+                      appPanelClass: document.querySelector("#app-panel")?.className || "",
+                      activeContext: document.querySelector("#active-context")?.innerText || "",
+                      selectedBranch: document.querySelector("#context-branch")?.selectedOptions?.[0]?.text || "",
+                      selectedPos: document.querySelector("#context-pos")?.selectedOptions?.[0]?.text || "",
+                      savedContext: localStorage.getItem("autogestao_context"),
+                      tokenPayload: (() => { try { return JSON.parse(atob(localStorage.getItem("autogestao_token").split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return null; } })()
+                    })""")
+                    print("E2E_CONTEXT_SWITCH_DIAGNOSTICS:", diagnostics, flush=True)
+                    print("E2E_CONTEXT_SWITCH_EVENTS:", browser_diagnostics, flush=True)
+                    raise
 
                 previous_token = page.evaluate("localStorage.getItem('autogestao_token')")
                 page.get_by_role("button", name="Sair").click()
