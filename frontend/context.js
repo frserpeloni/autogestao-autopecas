@@ -51,6 +51,7 @@
       payables: "payable.read"
     };
     document.querySelectorAll("nav button[data-tab]").forEach(button => {
+      const permission = tabPermissions[button.dataset.tab];
       button.classList.toggle("hidden", permission ? !has(permission) : false);
     });
 
