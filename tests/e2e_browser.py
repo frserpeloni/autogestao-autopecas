@@ -155,6 +155,22 @@ def main():
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
                 page = browser.new_page()
+                browser_diagnostics = []
+                page.on("console", lambda message: browser_diagnostics.append(
+                    {"type": "console", "level": message.type, "text": message.text}
+                ) if message.type == "error" else None)
+                page.on("pageerror", lambda error: browser_diagnostics.append(
+                    {"type": "pageerror", "text": str(error)}
+                ))
+                page.on("requestfailed", lambda request: browser_diagnostics.append(
+                    {"type": "requestfailed", "url": request.url, "failure": request.failure}
+                ))
+                page.on("response", lambda response: browser_diagnostics.append(
+                    {"type": "response", "status": response.status, "url": response.url}
+                ) if any(path in response.url for path in (
+                    "/api/auth/permissions", "/api/auth/contexts", "/api/auth/context",
+                    "/api/products", "/api/suppliers", "/api/purchases"
+                )) else None)
                 page.goto(BASE_URL, wait_until="networkidle")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
@@ -225,7 +241,22 @@ def main():
                 page.get_by_role("cell", name="Recebida").wait_for()
 
                 page.reload(wait_until="networkidle")
-                page.locator("#app-panel").wait_for(state="visible")
+                try:
+                    page.locator("#app-panel").wait_for(state="visible", timeout=30000)
+                except Exception:
+                    diagnostics = page.evaluate("""() => ({
+                      notice: document.querySelector("#notice")?.innerText || "",
+                      loginClass: document.querySelector("#login-panel")?.className || "",
+                      contextClass: document.querySelector("#context-panel")?.className || "",
+                      appClass: document.querySelector("#app-panel")?.className || "",
+                      tokenPresent: !!localStorage.getItem("autogestao_token"),
+                      context: localStorage.getItem("autogestao_context"),
+                      startupTokenPresent: !!window.__autogestaoStartupToken,
+                      permissions: window.__autogestaoPermissions || null
+                    })""")
+                    print("E2E_RELOAD_DIAGNOSTICS:", diagnostics, flush=True)
+                    print("E2E_BROWSER_EVENTS:", browser_diagnostics, flush=True)
+                    raise
                 page.get_by_role("button", name="Estoque").click()
                 page.get_by_text("Saldo: 12.000 UN").wait_for()
                 page.get_by_role("button", name="Compras").click()
