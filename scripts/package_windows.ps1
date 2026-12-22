@@ -42,8 +42,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "install_windows.cmd") -Destination (Join-Path $InstallSource "install_windows.cmd") -Force
 
     $Sed = Join-Path $Stage "sermax-installer.sed"
-    $SourcePath = $InstallSource.Replace("\", "\\")
-    $SetupPath = $Setup.Replace("\", "\\")
+    $SourcePath = $InstallSource
+    $SetupPath = $Setup
     @"
 [Version]
 Class=IEXPRESS
@@ -60,7 +60,7 @@ RebootMode=N
 InstallPrompt=
 DisplayLicense=
 FinishMessage=SERMAX AUTOGESTAO instalado.
-TargetName=$SetupPath
+TargetName="$SetupPath"
 FriendlyName=SERMAX AUTOGESTAO
 AppLaunched=install_windows.cmd
 PostInstallCmd=<None>
@@ -68,7 +68,7 @@ AdminQuietInstCmd=
 UserQuietInstCmd=
 SourceFiles=SourceFiles
 [SourceFiles]
-SourceFiles0=$SourcePath
+SourceFiles0="$SourcePath"
 [SourceFiles0]
 %FILE0%=
 %FILE1%=
