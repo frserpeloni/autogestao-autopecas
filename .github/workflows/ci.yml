@@ -31,6 +31,7 @@ jobs:
           $scripts = @(
             "scripts/setup_windows.ps1",
             "scripts/start_windows.ps1",
+            "scripts/launch_windows.ps1",
             "scripts/package_windows.ps1"
           )
           foreach ($script in $scripts) {
@@ -85,9 +86,8 @@ jobs:
         shell: pwsh
         run: |
           .\\scripts\\package_windows.ps1
-          if (-not (Test-Path "dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip")) {
-            throw "O pacote ZIP não foi gerado."
-          }
+          if (-not (Test-Path "dist/SERMAX-AUTOGESTAO-INSTALAR.exe")) { throw "O instalador EXE não foi gerado." }
+          if (-not (Test-Path "dist/SERMAX-AUTOGESTAO-PORTATIL.zip")) { throw "O pacote portátil não foi gerado." }
           $archive = [System.IO.Compression.ZipFile]::OpenRead(
             (Resolve-Path "dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip")
           )
@@ -110,12 +110,20 @@ jobs:
           finally {
             $archive.Dispose()
           }
-      - name: Upload Windows homologation ZIP
+      - name: Upload Windows self-contained installer
         if: matrix.python-version == '3.11' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: SERMAX-AUTOGESTAO-HOMOLOGACAO
-          path: dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip
+          name: SERMAX-AUTOGESTAO-INSTALADOR
+          path: dist/SERMAX-AUTOGESTAO-INSTALAR.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Windows portable package
+        if: matrix.python-version == '3.11' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SERMAX-AUTOGESTAO-PORTATIL
+          path: dist/SERMAX-AUTOGESTAO-PORTATIL.zip
           if-no-files-found: error
           retention-days: 14
 
