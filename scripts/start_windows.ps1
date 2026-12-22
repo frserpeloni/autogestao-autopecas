@@ -9,7 +9,16 @@ $env:AUTOGESTAO_ENV = "development"
 $env:AUTOGESTAO_AUTO_CREATE_SCHEMA = "true"
 $env:AUTOGESTAO_DATABASE_URL = "sqlite:///./data/autogestao_dev.sqlite3"
 if (-not $env:AUTOGESTAO_AUTH_SECRET) {
-    $env:AUTOGESTAO_AUTH_SECRET = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $secretBytes = New-Object byte[] 48
+    try {
+        $rng.GetBytes($secretBytes)
+        $env:AUTOGESTAO_AUTH_SECRET = [Convert]::ToBase64String($secretBytes)
+    }
+    finally {
+        [Array]::Clear($secretBytes, 0, $secretBytes.Length)
+        $rng.Dispose()
+    }
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "data") | Out-Null
 Write-Host "SERMAX AUTOGESTÃO iniciando em http://localhost:8765" -ForegroundColor Green
