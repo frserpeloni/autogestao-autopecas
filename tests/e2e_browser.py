@@ -84,6 +84,41 @@ with SessionLocal() as db:
         db.flush()
     if not has_permission(user, db, "inventory.adjust"):
         grant_permission(db, owner, user, "inventory.adjust", "Permissão de ajuste concedida para homologação E2E")
+    operator = db.scalar(select(User).where(User.company_id == "tiger", User.username == "operator-e2e"))
+    if operator is None:
+        operator = User(
+            company_id="tiger", username="operator-e2e",
+            password_hash=hash_password("Operator-E2E-Password-2026!"), role="operator",
+        )
+        db.add(operator)
+        db.flush()
+    operator_access = db.scalar(select(UserBranchAccess).where(
+        UserBranchAccess.company_id == "tiger",
+        UserBranchAccess.user_id == operator.id,
+        UserBranchAccess.branch_id == branch.id,
+        UserBranchAccess.revoked_at.is_(None),
+    ))
+    if operator_access is None:
+        db.add(UserBranchAccess(
+            company_id="tiger", user_id=operator.id, branch_id=branch.id,
+            granted_by_user_id=user.id, reason="Acesso de operador no E2E",
+            created_at=datetime.now(timezone.utc),
+        ))
+    operator = db.scalar(select(User).where(User.company_id == "tiger", User.username == "operator-e2e"))
+    if operator is None:
+        operator = User(company_id="tiger", username="operator-e2e",
+                        password_hash=hash_password("Operator-E2E-Password-2026!"), role="operator")
+        db.add(operator)
+        db.flush()
+    primary_branch = db.scalar(select(Branch).where(Branch.company_id == "tiger", Branch.code == "01"))
+    operator_access = db.scalar(select(UserBranchAccess).where(
+        UserBranchAccess.company_id == "tiger", UserBranchAccess.user_id == operator.id,
+        UserBranchAccess.branch_id == primary_branch.id, UserBranchAccess.revoked_at.is_(None),
+    ))
+    if operator_access is None:
+        db.add(UserBranchAccess(company_id="tiger", user_id=operator.id, branch_id=primary_branch.id,
+                                granted_by_user_id=user.id, reason="Acesso de operador no E2E",
+                                created_at=datetime.now(timezone.utc)))
     db.commit()
 """
     subprocess.run([python, "-c", seed_code], cwd=ROOT, env=env, check=True)
@@ -113,13 +148,36 @@ def main():
             [python, "-m", "uvicorn", "backend.app.main:app",
              "--host", "127.0.0.1", "--port", "8765"],
             cwd=ROOT, env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            # Uvicorn access logs must not block the server on an unread PIPE.
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         try:
             wait_for_server(server)
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
                 page = browser.new_page()
+                browser_diagnostics = []
+                page.on("console", lambda message: browser_diagnostics.append(
+                    {"type": "console", "level": message.type, "text": message.text}
+                ) if message.type == "error" else None)
+                page.on("pageerror", lambda error: browser_diagnostics.append(
+                    {"type": "pageerror", "text": str(error)}
+                ))
+                page.on("request", lambda request: browser_diagnostics.append(
+                    {"type": "request", "method": request.method, "url": request.url}
+                ) if any(path in request.url for path in ("/api/auth/context", "/api/auth/permissions", "/api/cash-registers/current")) else None)
+                page.on("requestfinished", lambda request: browser_diagnostics.append(
+                    {"type": "requestfinished", "url": request.url}
+                ) if "/api/cash-registers/current" in request.url else None)
+                page.on("requestfailed", lambda request: browser_diagnostics.append(
+                    {"type": "requestfailed", "url": request.url, "failure": request.failure}
+                ))
+                page.on("response", lambda response: browser_diagnostics.append(
+                    {"type": "response", "status": response.status, "url": response.url}
+                ) if any(path in response.url for path in (
+                    "/api/auth/permissions", "/api/auth/contexts", "/api/auth/context",
+                    "/api/products", "/api/suppliers", "/api/purchases", "/api/cash-registers"
+                )) else None)
                 page.goto(BASE_URL, wait_until="networkidle")
 
                 page.get_by_label("Empresa / Código").fill("tiger")
@@ -190,7 +248,22 @@ def main():
                 page.get_by_role("cell", name="Recebida").wait_for()
 
                 page.reload(wait_until="networkidle")
-                page.locator("#app-panel").wait_for(state="visible")
+                try:
+                    page.locator("#app-panel").wait_for(state="visible", timeout=30000)
+                except Exception:
+                    diagnostics = page.evaluate("""() => ({
+                      notice: document.querySelector("#notice")?.innerText || "",
+                      loginClass: document.querySelector("#login-panel")?.className || "",
+                      contextClass: document.querySelector("#context-panel")?.className || "",
+                      appClass: document.querySelector("#app-panel")?.className || "",
+                      tokenPresent: !!localStorage.getItem("autogestao_token"),
+                      context: localStorage.getItem("autogestao_context"),
+                      startupTokenPresent: !!window.__autogestaoStartupToken,
+                      permissions: window.__autogestaoPermissions || null
+                    })""")
+                    print("E2E_RELOAD_DIAGNOSTICS:", diagnostics, flush=True)
+                    print("E2E_BROWSER_EVENTS:", browser_diagnostics, flush=True)
+                    raise
                 page.get_by_role("button", name="Estoque").click()
                 page.get_by_text("Saldo: 12.000 UN").wait_for()
                 page.get_by_role("button", name="Compras").click()
@@ -227,7 +300,26 @@ def main():
                 page.locator("#context-branch").select_option(label="02 · Filial 2")
                 page.locator("#context-pos").select_option(label="PDV-02 · Balcão 2")
                 page.get_by_role("button", name="Entrar no PDV").click()
-                page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for()
+                try:
+                    page.get_by_text("Empresa: tiger | Filial: Filial 2 | PDV: Balcão 2").wait_for(timeout=15000)
+                except Exception:
+                    diagnostics = page.evaluate("""() => ({
+                      notice: document.querySelector("#notice")?.innerText || "",
+                      contextResult: document.querySelector("#context-result")?.innerText || "",
+                      contextPanelClass: document.querySelector("#context-panel")?.className || "",
+                      appPanelClass: document.querySelector("#app-panel")?.className || "",
+                      activeContext: document.querySelector("#active-context")?.innerText || "",
+                      refreshTrace: window.__autogestaoRefreshTrace || [],
+                      apiTrace: window.__autogestaoApiTrace || [],
+                      permissions: window.__autogestaoPermissions || [],
+                      selectedBranch: document.querySelector("#context-branch")?.selectedOptions?.[0]?.text || "",
+                      selectedPos: document.querySelector("#context-pos")?.selectedOptions?.[0]?.text || "",
+                      savedContext: localStorage.getItem("autogestao_context"),
+                      tokenPayload: (() => { try { return JSON.parse(atob(localStorage.getItem("autogestao_token").split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return null; } })()
+                    })""")
+                    print("E2E_CONTEXT_SWITCH_DIAGNOSTICS:", diagnostics, flush=True)
+                    print("E2E_CONTEXT_SWITCH_EVENTS:", browser_diagnostics, flush=True)
+                    raise
 
                 previous_token = page.evaluate("localStorage.getItem('autogestao_token')")
                 page.get_by_role("button", name="Sair").click()
@@ -242,6 +334,23 @@ def main():
                     previous_token,
                 )
                 assert status == 401, f"Token deveria estar revogado, recebeu HTTP {status}"
+
+                page.get_by_label("Empresa / Código").fill("tiger")
+                page.get_by_label("Usuário").fill("operator-e2e")
+                page.get_by_label("Senha").fill("Operator-E2E-Password-2026!")
+                page.get_by_role("button", name="Entrar").click()
+                page.locator("#context-panel").wait_for(state="visible")
+                page.locator("#context-branch").select_option(label="01 · Matriz")
+                page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
+                page.get_by_role("button", name="Entrar no PDV").click()
+                page.locator("#app-panel").wait_for(state="visible")
+                for tab in ("products", "stock", "pos", "sales"):
+                    page.locator(f'nav button[data-tab="{tab}"]').wait_for(state="visible")
+                for tab in ("suppliers", "purchases", "discounts", "payables"):
+                    assert not page.locator(f'nav button[data-tab="{tab}"]').is_visible()
+                for selector in ("#product-form", "#stock-form", "#supplier-form", "#purchase-form",
+                                  "#discount-limit-form", "#payable-form", "#cash-close-reason"):
+                    assert not page.locator(selector).is_visible()
                 browser.close()
         finally:
             server.terminate()

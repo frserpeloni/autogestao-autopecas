@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.app.database import Base, engine, get_db
-from backend.app.authorization import require_permission
+from backend.app.authorization import effective_permissions, require_permission
 from backend.app.models import Branch, CashMovement, CashRegister, InventoryMovement, Product, Purchase, PurchaseAudit, PurchaseItem, PurchaseReceipt, PurchaseReceiptItem, Sale, SaleItem, SalePayment, Supplier, User, UserBranchAccess, VehicleApplication
 from backend.app.schemas import CashMovementCreate, CashRegisterClose, CashRegisterOpen, DiscountLimitUpdate, InventoryMovementCreate, InventoryMovementRead, LoginRequest, ProductCreate, ProductRead, ProductStockRead, PurchaseCreate, PurchaseRead, PurchaseReceiveCreate, PurchaseUpdate, SaleCreate, SupplierCreate, SupplierRead, TokenRead, VehicleApplicationCreate, VehicleApplicationRead
 from backend.app.security import bearer, get_authenticated_user, get_current_user, issue_token, revoke_session, verify_password
@@ -48,6 +48,17 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     db.commit()
     return TokenRead(access_token=access_token, expires_in=3600)
 
+
+
+@app.get("/api/auth/permissions")
+def list_current_permissions(
+    user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    return {
+        "permissions": sorted(effective_permissions(user, db)),
+        "permissions_version": user.permissions_version,
+    }
 
 
 @app.post("/api/auth/logout")
