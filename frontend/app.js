@@ -2,7 +2,26 @@ const state={token:localStorage.getItem("autogestao_token")||"",products:[],supp
 const $=s=>document.querySelector(s);
 const hasPermission=code=>Array.isArray(window.__autogestaoPermissions)&&window.__autogestaoPermissions.includes(code);
 const notice=(msg,error=false)=>{const n=$("#notice");n.textContent=msg;n.className=error?"error":""};
-async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.token)headers.Authorization="Bearer "+state.token;const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.detail||"Falha na operação ("+r.status+")");return data}
+async function api(path,options={}){
+ const trace=window.__autogestaoApiTrace||(window.__autogestaoApiTrace=[]);
+ const entry={path,started_at:Date.now(),status:"started"};
+ trace.push(entry);
+ const headers={"Content-Type":"application/json",...(options.headers||{})};
+ if(state.token)headers.Authorization="Bearer "+state.token;
+ try{
+  const response=await fetch(path,{...options,headers});
+  entry.http_status=response.status;
+  entry.response_at=Date.now();
+  const data=response.status===204?null:await response.json().catch(error=>{entry.json_error=String(error);return {}});
+  if(!response.ok)throw new Error(data.detail||"Falha na operação ("+response.status+")");
+  entry.status="completed";
+  return data;
+ }catch(error){
+  entry.status="failed";
+  entry.error=String(error&&error.message||error);
+  throw error;
+ }
+}
 function showApp(on){$("#login-panel").classList.toggle("hidden",on);$("#app-panel").classList.toggle("hidden",!on);$("#logout").classList.toggle("hidden",!on)}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
 function fillSelect(id,items,label){$(id).innerHTML=items.map(x=>'<option value="'+x.id+'">'+label(x)+'</option>').join("")}

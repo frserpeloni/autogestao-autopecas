@@ -162,6 +162,12 @@ def main():
                 page.on("pageerror", lambda error: browser_diagnostics.append(
                     {"type": "pageerror", "text": str(error)}
                 ))
+                page.on("request", lambda request: browser_diagnostics.append(
+                    {"type": "request", "method": request.method, "url": request.url}
+                ) if any(path in request.url for path in ("/api/auth/context", "/api/auth/permissions", "/api/cash-registers/current")) else None)
+                page.on("requestfinished", lambda request: browser_diagnostics.append(
+                    {"type": "requestfinished", "url": request.url}
+                ) if "/api/cash-registers/current" in request.url else None)
                 page.on("requestfailed", lambda request: browser_diagnostics.append(
                     {"type": "requestfailed", "url": request.url, "failure": request.failure}
                 ))
@@ -303,6 +309,7 @@ def main():
                       appPanelClass: document.querySelector("#app-panel")?.className || "",
                       activeContext: document.querySelector("#active-context")?.innerText || "",
                       refreshTrace: window.__autogestaoRefreshTrace || [],
+                      apiTrace: window.__autogestaoApiTrace || [],
                       permissions: window.__autogestaoPermissions || [],
                       selectedBranch: document.querySelector("#context-branch")?.selectedOptions?.[0]?.text || "",
                       selectedPos: document.querySelector("#context-pos")?.selectedOptions?.[0]?.text || "",
