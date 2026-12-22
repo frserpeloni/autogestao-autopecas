@@ -1,5 +1,5 @@
 from datetime import date, datetime, timezone
-from sqlalchemy import Boolean, Date, DateTime, ForeignKeyConstraint, Index, Integer, JSON, Numeric, String, UniqueConstraint, text
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKeyConstraint, Index, Integer, JSON, Numeric, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 from backend.app.database import Base
 
@@ -48,8 +48,15 @@ class VehicleApplication(Base):
 
 class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "branch_id", "pos_id"], ["point_of_sales.company_id", "point_of_sales.branch_id", "point_of_sales.id"], name="fk_inventory_movements_operational_pos"),
+        CheckConstraint("(branch_id IS NULL AND pos_id IS NULL) OR (branch_id IS NOT NULL AND pos_id IS NOT NULL)", name="ck_inventory_movements_operational_scope"),
+        Index("ix_inventory_movements_company_branch_pos", "company_id", "branch_id", "pos_id"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    branch_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    pos_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     product_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     direction: Mapped[str] = mapped_column(String(3), nullable=False)
     quantity: Mapped[float] = mapped_column(Numeric(14, 3), nullable=False)
@@ -108,9 +115,17 @@ class PurchaseAudit(Base):
 
 class CashRegister(Base):
     __tablename__ = "cash_registers"
-    __table_args__ = (Index("uq_cash_registers_one_open_per_company", "company_id", unique=True, sqlite_where=text("status = 'OPEN'"), postgresql_where=text("status = 'OPEN'")),)
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "branch_id", "pos_id"], ["point_of_sales.company_id", "point_of_sales.branch_id", "point_of_sales.id"], name="fk_cash_registers_operational_pos"),
+        CheckConstraint("(branch_id IS NULL AND pos_id IS NULL) OR (branch_id IS NOT NULL AND pos_id IS NOT NULL)", name="ck_cash_registers_operational_scope"),
+        Index("uq_cash_registers_one_open_per_company_legacy", "company_id", unique=True, sqlite_where=text("status = 'OPEN' AND pos_id IS NULL"), postgresql_where=text("status = 'OPEN' AND pos_id IS NULL")),
+        Index("uq_cash_registers_one_open_per_pos", "company_id", "pos_id", unique=True, sqlite_where=text("status = 'OPEN' AND pos_id IS NOT NULL"), postgresql_where=text("status = 'OPEN' AND pos_id IS NOT NULL")),
+        Index("ix_cash_registers_company_branch_pos", "company_id", "branch_id", "pos_id"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    branch_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    pos_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="OPEN")
     opening_float: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
     opened_by: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -131,9 +146,16 @@ class CashMovement(Base):
 
 class Sale(Base):
     __tablename__ = "sales"
-    __table_args__ = (UniqueConstraint("company_id", "idempotency_key", name="uq_sales_company_idempotency"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", "idempotency_key", name="uq_sales_company_idempotency"),
+        ForeignKeyConstraint(["company_id", "branch_id", "pos_id"], ["point_of_sales.company_id", "point_of_sales.branch_id", "point_of_sales.id"], name="fk_sales_operational_pos"),
+        CheckConstraint("(branch_id IS NULL AND pos_id IS NULL) OR (branch_id IS NOT NULL AND pos_id IS NOT NULL)", name="ck_sales_operational_scope"),
+        Index("ix_sales_company_branch_pos_created_at", "company_id", "branch_id", "pos_id", "created_at"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    branch_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    pos_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     register_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     idempotency_key: Mapped[str] = mapped_column(String(80), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="COMPLETED")
@@ -269,6 +291,7 @@ class PointOfSale(Base):
     __tablename__ = "point_of_sales"
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_point_of_sales_company_id"),
+        UniqueConstraint("company_id", "branch_id", "id", name="uq_point_of_sales_company_branch_id"),
         UniqueConstraint("company_id", "branch_id", "code", name="uq_point_of_sales_branch_code"),
         ForeignKeyConstraint(["company_id", "branch_id"], ["branches.company_id", "branches.id"], name="fk_point_of_sales_branch"),
     )

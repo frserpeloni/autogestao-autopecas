@@ -151,6 +151,8 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     user = get_authenticated_user(credentials, db)
+    user.operational_branch_id = None
+    user.operational_pos_id = None
     if credentials is None:
         raise HTTPException(status_code=401, detail="Contexto operacional obrigatório.")
     payload = _decode_verified_token(credentials.credentials)
@@ -182,6 +184,8 @@ def get_current_user(
         ))
         if access is None:
             raise HTTPException(status_code=403, detail="Acesso à filial revogado.")
+    user.operational_branch_id = branch.id
+    user.operational_pos_id = pos.id
     return user
 
 
