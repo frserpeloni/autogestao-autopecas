@@ -234,7 +234,7 @@ jobs:
             $stdout = Join-Path $evidence "installed-app.stdout.log"
             $stderr = Join-Path $evidence "installed-app.stderr.log"
             function Start-InstalledApp {
-              $script:appProcess = Start-Process -FilePath "pwsh.exe" -ArgumentList @("-NoProfile","-ExecutionPolicy","Bypass","-File",$launchScript) -WorkingDirectory $appRoot -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+              $script:appProcess = Start-Process -FilePath "pwsh.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$launchScript`"" -WorkingDirectory $appRoot -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
               $ready = $false
               for ($i = 0; $i -lt 60; $i++) {
                 Start-Sleep -Seconds 1
