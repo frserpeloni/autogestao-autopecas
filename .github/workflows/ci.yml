@@ -129,7 +129,9 @@ jobs:
           $launchScript = Join-Path $installRoot "app\scripts\launch_windows.ps1"
           if (-not (Test-Path $launchScript)) { throw "Installed launch script is missing." }
           $env:SERMAX_SMOKE_TEST = "1"
-          $process = Start-Process -FilePath "pwsh.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $launchScript) -WorkingDirectory (Join-Path $installRoot "app") -PassThru
+          $stdoutPath = Join-Path $env:RUNNER_TEMP "sermax-installed-smoke.stdout.log"
+          $stderrPath = Join-Path $env:RUNNER_TEMP "sermax-installed-smoke.stderr.log"
+          $process = Start-Process -FilePath "pwsh.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $launchScript) -WorkingDirectory (Join-Path $installRoot "app") -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -PassThru
           try {
             $healthy = $false
             for ($i = 0; $i -lt 45; $i++) {
@@ -138,9 +140,17 @@ jobs:
                 $response = Invoke-RestMethod -Uri "http://127.0.0.1:8765/health" -TimeoutSec 2
                 if ($response.status -eq "ok") { $healthy = $true; break }
               } catch {}
-              if ($process.HasExited) { throw "Installed application exited early with code $($process.ExitCode)." }
+              if ($process.HasExited) {
+                $stdout = if (Test-Path $stdoutPath) { Get-Content -LiteralPath $stdoutPath -Raw } else { "(empty)" }
+                $stderr = if (Test-Path $stderrPath) { Get-Content -LiteralPath $stderrPath -Raw } else { "(empty)" }
+                throw "Installed application exited early with code $($process.ExitCode). STDOUT: $stdout STDERR: $stderr"
+              }
             }
-            if (-not $healthy) { throw "Installed application did not return healthy status from /health." }
+            if (-not $healthy) {
+              $stdout = if (Test-Path $stdoutPath) { Get-Content -LiteralPath $stdoutPath -Raw } else { "(empty)" }
+              $stderr = if (Test-Path $stderrPath) { Get-Content -LiteralPath $stderrPath -Raw } else { "(empty)" }
+              throw "Installed application did not return healthy status from /health. STDOUT: $stdout STDERR: $stderr"
+            }
             Write-Host "Installed application started and /health returned status=ok."
           }
           finally {
