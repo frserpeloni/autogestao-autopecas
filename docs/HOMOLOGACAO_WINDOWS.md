@@ -1,104 +1,50 @@
-# Pacote de homologação local com PDV
+# Instalação e homologação Windows
 
-## Escopo desta entrega
+## Instalador de homologação
 
-Esta versão inclui uma frente de caixa funcional para homologação local, integrada aos cadastros, ao estoque e ao histórico de vendas.
+O instalador é gerado pelo GitHub Actions em um runner Windows. Ele inclui runtime Python interno e dependências. O computador não precisa ter Python instalado.
 
-### Frente de caixa e vendas
+1. Baixe o artefato SERMAX-AUTOGESTAO-INSTALADOR na execução aprovada.
+2. Execute SERMAX-AUTOGESTAO-INSTALAR.exe.
+3. O instalador copia o aplicativo para a pasta do usuário e cria o atalho SERMAX AUTOGESTÃO na área de trabalho.
+4. Abra o atalho. No primeiro acesso, informe o usuário e defina uma senha com pelo menos 12 caracteres.
+5. A aplicação prepara o banco local, cria a empresa Tiger, a filial 01 e o PDV-01, e abre o navegador em http://127.0.0.1:8765.
 
-- Abertura de caixa com fundo inicial.
-- Busca de produto por SKU ou código de barras.
-- Inclusão de produtos no carrinho, com quantidade e desconto por item.
-- Cálculo de subtotal, descontos e total.
-- Pagamento dividido entre formas diferentes.
-- Formas de pagamento: dinheiro, PIX e cartão.
-- Identificação da máquina de cartão.
-- Autorização de responsável para descontos acima do limite do funcionário.
-- Finalização da venda e baixa automática do estoque.
-- Histórico de vendas e impressão de comprovante não fiscal.
-- Suprimento e sangria de caixa.
-- Fechamento de caixa com resumo de dinheiro, PIX, cartões, suprimentos e sangrias.
-- Separação de caixa, vendas e movimentos pelo contexto de filial e PDV.
+A instalação não exige comandos no PowerShell, instalação manual do Python ou configuração de variáveis de ambiente.
 
-### Outros módulos incluídos
+## Dados e atualizações
+
+O banco e o segredo de autenticação ficam em %LOCALAPPDATA%\SERMAX AUTOGESTAO\data, fora da pasta do programa. Reinstalar ou atualizar o aplicativo não deve apagar essa pasta. Faça backup do arquivo autogestao.sqlite3 antes de qualquer atualização.
+
+O servidor fica vinculado a 127.0.0.1. Esta entrega destina-se à homologação no próprio computador. Não libera acesso pela internet ou por outros dispositivos.
+
+## Escopo incluído
 
 - Cadastro e consulta de produtos.
 - Consulta e movimentação de estoque.
 - Cadastro e consulta de fornecedores.
-- Compras com vários itens e recebimento parcial ou integral.
+- Compras com recebimento parcial ou integral.
 - Contas a pagar.
-- Usuários, permissões e limites de desconto, conforme o perfil.
-- Seleção de filial e PDV após o login.
+- Usuários e permissões.
+- Frente de caixa, vendas, pagamentos e fechamento.
+- Contexto de filial e PDV.
 
-### Limites desta versão
+## Limites
 
 - Não emite NF-e, NFC-e ou outro documento fiscal.
-- O comprovante impresso é identificado como não fiscal.
-- Não usar como sistema oficial de vendas nem como banco oficial da loja.
-- Não inserir dados reais de clientes ou credenciais de produção.
-- A rotina de backup ainda não foi validada como procedimento operacional.
-- Python 3.14 não foi validado nesta entrega. O CI desta versão cobre Python 3.11, 3.12 e 3.13.
-- Esta é uma versão de homologação local. Não configura nuvem nem acesso externo.
+- O comprovante é não fiscal.
+- Não usar como sistema oficial de vendas nem como banco oficial da loja antes da homologação presencial.
+- Backup e restauração ainda precisam de validação operacional.
+- O pacote usa Python embutido 3.12.
+- A CI automatizada cobre Python 3.11, 3.12 e 3.13. A homologação real no computador da Tiger continua obrigatória.
 
-## Gerar pacote ZIP
+## Validação obrigatória na Tiger Auto Peças
 
-Na pasta do projeto, execute:
+1. Instalar em computador Windows limpo, sem Python.
+2. Fazer o primeiro cadastro e confirmar o acesso administrador.
+3. Abrir o sistema e cadastrar um produto de teste.
+4. Abrir caixa, registrar uma venda de teste e fechar o caixa.
+5. Reiniciar o computador e confirmar login e persistência.
+6. Confirmar que a pasta de dados permanece intacta após reinstalação.
 
-```powershell
-.\scripts\package_windows.ps1
-```
-
-O arquivo será gerado em `dist/SERMAX-AUTOGESTAO-HOMOLOGACAO.zip`. O pacote exclui `.git`, ambientes virtuais, banco local e pastas de cache.
-
-## Requisitos
-
-- Windows 10 ou 11.
-- Python 3.11, 3.12 ou 3.13, versões cobertas pelo CI desta entrega.
-- Acesso à internet durante a preparação para baixar dependências.
-- Rede local entre os computadores que acessarão o servidor de homologação.
-
-## Preparar o computador servidor
-
-Extraia o ZIP. Abra o PowerShell na pasta extraída e execute:
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\setup_windows.ps1
-```
-
-## Criar o primeiro administrador e o PDV inicial
-
-Execute no mesmo PowerShell. A senha precisa ter ao menos 12 caracteres.
-
-```powershell
-$env:AUTOGESTAO_DATABASE_URL = "sqlite:///./data/autogestao_dev.sqlite3"
-$env:AUTOGESTAO_BOOTSTRAP_COMPANY = "tiger"
-$env:AUTOGESTAO_BOOTSTRAP_USERNAME = "admin"
-$env:AUTOGESTAO_BOOTSTRAP_PASSWORD = Read-Host "Defina uma senha forte"
-.\.venv\Scripts\python.exe .\scripts\bootstrap_admin.py
-Remove-Item Env:AUTOGESTAO_BOOTSTRAP_PASSWORD
-```
-
-O bootstrap cria a empresa `tiger` quando necessário, o usuário administrador, a filial `01` (Matriz), o PDV `PDV-01` (Balcão 1) e o acesso do administrador a esse contexto. Em instalações novas, esse contexto já fica disponível após o login.
-
-Guarde a senha em local seguro. O script não mostra nem recupera a senha. O bootstrap não altera uma conta já existente. Se o usuário já existir, ele encerra sem modificar dados.
-
-## Iniciar o servidor local
-
-```powershell
-.\scripts\start_windows.ps1
-```
-
-No computador servidor, abra `http://localhost:8765`. Em outro computador da rede local, abra `http://IP-DO-SERVIDOR:8765`, substituindo pelo IPv4 local do computador servidor. O Firewall do Windows poderá solicitar autorização para a rede privada.
-
-Não configure encaminhamento de portas no roteador. Nesta etapa, o acesso deve permanecer restrito à rede local.
-
-## Dados e segurança
-
-O banco de homologação fica em `data/autogestao_dev.sqlite3`. Faça uma cópia desse arquivo antes de atualizar o pacote. Não misture este banco com dados oficiais da loja.
-
-O segredo de autenticação é gerado a cada inicialização do script. Ao reiniciar o servidor, será necessário entrar novamente. O token de sessão dura uma hora; o contexto operacional tem validade própria e é renovado pela interface.
-
-## Validação conhecida
-
-O commit de origem passou em verificações automatizadas anteriores. A atualização deste guia, do bootstrap e do script de inicialização precisa passar por nova execução do CI. A geração do pacote ZIP será confirmada na validação de push da develop, não nesta execução de pull request.
+O pacote só será considerado homologado após esses testes no computador de destino.

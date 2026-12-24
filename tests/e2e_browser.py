@@ -140,6 +140,10 @@ def main():
         })
         python = os.environ.get("PYTHON", "python")
         subprocess.run(
+            [python, "-m", "alembic", "upgrade", "head"],
+            cwd=ROOT, env=env, check=True,
+        )
+        subprocess.run(
             [python, "scripts/bootstrap_admin.py"],
             cwd=ROOT, env=env, check=True,
         )

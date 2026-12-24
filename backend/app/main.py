@@ -22,17 +22,14 @@ app.include_router(organization_router)
 
 @app.on_event("startup")
 def create_development_tables():
-    environment = os.getenv("AUTOGESTAO_ENV", "development").lower()
-    auto_create = os.getenv("AUTOGESTAO_AUTO_CREATE_SCHEMA")
-
-    if environment not in {"development", "test"}:
-        if auto_create and auto_create.lower() == "true":
+    environment = os.getenv("AUTOGESTAO_ENV", "production").strip().lower()
+    auto_create = os.getenv("AUTOGESTAO_AUTO_CREATE_SCHEMA", "false").strip().lower()
+    if auto_create in {"1", "true", "yes", "on"}:
+        if environment not in {"development", "test"}:
             raise RuntimeError(
-                "AUTOGESTAO_AUTO_CREATE_SCHEMA não é permitido fora de development/test."
+                "AUTOGESTAO_AUTO_CREATE_SCHEMA só é permitido em development ou test. "
+                "Em produção, aplique as migrações Alembic antes de iniciar a API."
             )
-        return
-
-    if auto_create is None or auto_create.lower() == "true":
         Base.metadata.create_all(bind=engine)
 
 @app.get("/health")

@@ -1,31 +1,63 @@
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $Dist = Join-Path $Root "dist"
-$Stage = Join-Path $env:TEMP ("sermax-autogestao-package-" + [guid]::NewGuid().ToString("N"))
-$Zip = Join-Path $Dist "SERMAX-AUTOGESTAO-HOMOLOGACAO.zip"
+$Stage = Join-Path $env:TEMP ("sermax-autogestao-installer-" + [guid]::NewGuid().ToString("N"))
+$App = Join-Path $Stage "app"
+$Runtime = Join-Path $Stage "runtime"
+$Payload = Join-Path $Stage "payload.zip"
+$Portable = Join-Path $Dist "SERMAX-AUTOGESTAO-PORTATIL.zip"
+$PythonVersion = "3.12.10"
+$EmbeddedUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip"
 
-New-Item -ItemType Directory -Force -Path $Stage | Out-Null
-New-Item -ItemType Directory -Force -Path $Dist | Out-Null
-
+New-Item -ItemType Directory -Force -Path $Dist, $App, $Runtime | Out-Null
 try {
     Get-ChildItem -LiteralPath $Root -Force |
-        Where-Object { $_.Name -notin @(".git", ".venv", "data", "dist", "__pycache__", "node_modules", ".pytest_cache") } |
-        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Stage -Recurse -Force }
+        Where-Object { $_.Name -notin @(".git", ".venv", "data", "dist", "__pycache__", "node_modules", ".pytest_cache", ".mypy_cache", "agents", "tests") } |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $App -Recurse -Force }
 
-    # Remove generated Python and test caches at every nesting level.
-    Get-ChildItem -LiteralPath $Stage -Directory -Recurse -Force |
-        Where-Object { $_.Name -in @("__pycache__", ".pytest_cache", ".mypy_cache") } |
-        Sort-Object { $_.FullName.Length } -Descending |
-        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+    $EmbeddedZip = Join-Path $Stage "python-embedded.zip"
+    Invoke-WebRequest -Uri $EmbeddedUrl -OutFile $EmbeddedZip
+    Expand-Archive -LiteralPath $EmbeddedZip -DestinationPath $Runtime -Force
 
-    Get-ChildItem -LiteralPath $Stage -File -Recurse -Force |
-        Where-Object { $_.Extension -in @(".pyc", ".pyo") } |
-        Remove-Item -Force
+    $SitePackages = Join-Path $Runtime "Lib\site-packages"
+    New-Item -ItemType Directory -Force -Path $SitePackages | Out-Null
+    python -m pip install --disable-pip-version-check --no-compile --only-binary=:all: --target $SitePackages --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 -r (Join-Path $Root "requirements.txt")
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao preparar as dependências do runtime interno." }
+    foreach ($PackageRoot in @($App, $Runtime)) {
+        Get-ChildItem -LiteralPath $PackageRoot -Directory -Recurse -Force |
+            Where-Object { $_.Name -in @("__pycache__", ".pytest_cache", ".mypy_cache") } |
+            Sort-Object { $_.FullName.Length } -Descending |
+            Remove-Item -Recurse -Force
+        Get-ChildItem -LiteralPath $PackageRoot -File -Include "*.pyc", "*.pyo" -Recurse -Force |
+            Remove-Item -Force
+    }
 
-    if (Test-Path $Zip) { Remove-Item -LiteralPath $Zip -Force }
-    Compress-Archive -Path (Join-Path $Stage "*") -DestinationPath $Zip -CompressionLevel Optimal
-    Write-Host "Pacote de homologação gerado: $Zip" -ForegroundColor Green
-    Write-Host "O pacote não inclui banco de dados, ambiente virtual ou credenciais."
+    @("python312.zip", ".", "..\app", "Lib\site-packages", "import site") |
+        Set-Content -LiteralPath (Join-Path $Runtime "python312._pth") -Encoding Ascii
+
+    $PortableStage = Join-Path $Stage "portable"
+    New-Item -ItemType Directory -Force -Path $PortableStage | Out-Null
+    Copy-Item -LiteralPath $App -Destination $PortableStage -Recurse -Force
+    Copy-Item -LiteralPath $Runtime -Destination $PortableStage -Recurse -Force
+    if (Test-Path $Portable) { Remove-Item -LiteralPath $Portable -Force }
+    Compress-Archive -Path (Join-Path $PortableStage "*") -DestinationPath $Portable -CompressionLevel Optimal
+
+    Compress-Archive -Path (Join-Path $PortableStage "*") -DestinationPath $Payload -CompressionLevel Optimal
+    $Installer = Join-Path $Dist "SERMAX-AUTOGESTAO-INSTALAR.cmd"
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "install_windows.cmd") -Destination $Installer -Force
+    $PackageStage = Join-Path $Stage "package"
+    New-Item -ItemType Directory -Force -Path $PackageStage | Out-Null
+    Copy-Item -LiteralPath $Installer -Destination $PackageStage -Force
+    Copy-Item -LiteralPath $Portable -Destination (Join-Path $PackageStage "payload.zip") -Force
+    $Package = Join-Path $Dist "SERMAX-AUTOGESTAO-INSTALADOR.zip"
+    if (Test-Path $Package) { Remove-Item -LiteralPath $Package -Force }
+    Compress-Archive -Path (Join-Path $PackageStage "*") -DestinationPath $Package -CompressionLevel Optimal
+
+    & (Join-Path $Runtime "python.exe") -c "import fastapi, sqlalchemy, alembic, uvicorn; print('runtime-ok')"
+    if ($LASTEXITCODE -ne 0) { throw "O runtime interno não conseguiu importar as dependências principais." }
+    Write-Host "Instalador gerado: $Installer" -ForegroundColor Green
+    Write-Host "Pacote de instalação gerado: $Package" -ForegroundColor Green
+    Write-Host "Pacote portátil gerado: $Portable" -ForegroundColor Green
 }
 finally {
     if (Test-Path $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }

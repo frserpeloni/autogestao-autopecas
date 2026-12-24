@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from backend.app.database import Base, engine, SessionLocal
+from backend.app.database import SessionLocal
 from backend.app.models import (
     Branch,
     Company,
@@ -24,7 +24,6 @@ def main():
     if len(password) < 12:
         raise SystemExit("A senha inicial deve ter pelo menos 12 caracteres.")
 
-    Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         existing = db.scalar(select(User).where(
             User.company_id == company_id,
