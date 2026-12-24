@@ -33,7 +33,7 @@ if ($LASTEXITCODE -ne 0) { throw "Falha ao atualizar o banco de dados. Seus dado
 
 $UserCount = & $Python -c "from sqlalchemy import select; from backend.app.database import SessionLocal; from backend.app.models import User; db=SessionLocal(); print('1' if db.scalar(select(User.id).limit(1)) is not None else '0'); db.close()"
 if ($LASTEXITCODE -ne 0) { throw "Não foi possível verificar o primeiro acesso." }
-if (($UserCount | Out-String).Trim() -eq "0") {
+if (($UserCount | Out-String).Trim() -eq "0" -and $env:SERMAX_SMOKE_TEST -ne "1") {
     Write-Host "Primeiro acesso. Vamos cadastrar o administrador da Tiger Auto Peças." -ForegroundColor Cyan
     $Company = Read-Host "Código da empresa [tiger]"
     if ([string]::IsNullOrWhiteSpace($Company)) { $Company = "tiger" }
@@ -56,6 +56,8 @@ if (($UserCount | Out-String).Trim() -eq "0") {
 }
 Write-Host "SERMAX AUTOGESTÃO disponível em http://127.0.0.1:8765" -ForegroundColor Green
 Write-Host "Mantenha esta janela aberta enquanto utilizar o sistema."
-Start-Sleep -Seconds 2
-Start-Process "http://127.0.0.1:8765"
+if ($env:SERMAX_SMOKE_TEST -ne "1") {
+    Start-Sleep -Seconds 2
+    Start-Process "http://127.0.0.1:8765"
+}
 & $Python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8765
