@@ -312,6 +312,7 @@ def main():
                 page.get_by_role("button", name="Fechar caixa").click()
                 page.get_by_text("Fechamento registrado.").wait_for()
                 page.get_by_text("Fechamento do caixa #1").wait_for()
+                print("E2E_STEP cash_closing=PASS", flush=True)
                 previous_context_token = page.evaluate("localStorage.getItem('autogestao_token')")
                 page.get_by_role("button", name="Trocar filial / PDV").click()
                 page.locator("#context-panel").wait_for(state="visible")
