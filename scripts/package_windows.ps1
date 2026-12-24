@@ -21,8 +21,13 @@ try {
 
     $SitePackages = Join-Path $Runtime "Lib\site-packages"
     New-Item -ItemType Directory -Force -Path $SitePackages | Out-Null
-    python -m pip install --disable-pip-version-check --only-binary=:all: --target $SitePackages --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 -r (Join-Path $Root "requirements.txt")
+    python -m pip install --disable-pip-version-check --no-compile --only-binary=:all: --target $SitePackages --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 -r (Join-Path $Root "requirements.txt")
     if ($LASTEXITCODE -ne 0) { throw "Falha ao preparar as dependências do runtime interno." }
+    Get-ChildItem -LiteralPath $Runtime -Directory -Filter "__pycache__" -Recurse -Force |
+        Sort-Object { $_.FullName.Length } -Descending |
+        Remove-Item -Recurse -Force
+    Get-ChildItem -LiteralPath $Runtime -File -Include "*.pyc", "*.pyo" -Recurse -Force |
+        Remove-Item -Force
 
     @("python312.zip", ".", "..\app", "Lib\site-packages", "import site") |
         Set-Content -LiteralPath (Join-Path $Runtime "python312._pth") -Encoding Ascii
