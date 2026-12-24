@@ -27,14 +27,13 @@ def _b64(data: bytes) -> str:
 
 
 def _secret() -> bytes:
-    value = os.getenv("AUTOGESTAO_AUTH_SECRET")
-    if not value:
-        if os.getenv("AUTOGESTAO_ENV", "development").lower() != "development":
-            raise RuntimeError("AUTOGESTAO_AUTH_SECRET precisa estar configurado.")
-        value = "development-only-change-this-secret-before-any-network-use"
+    value = os.getenv("AUTOGESTAO_AUTH_SECRET", "")
     secret = value.encode("utf-8")
     if len(secret) < 32:
-        raise RuntimeError("AUTOGESTAO_AUTH_SECRET precisa ter no mínimo 32 bytes.")
+        raise RuntimeError(
+            "AUTOGESTAO_AUTH_SECRET precisa conter ao menos 32 bytes. "
+            "Configure um segredo aleatório e exclusivo para este ambiente."
+        )
     return secret
 
 
