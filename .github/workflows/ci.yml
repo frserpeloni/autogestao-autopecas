@@ -202,7 +202,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $evidence = Join-Path $env:RUNNER_TEMP "sermax-commercial-evidence"
+          $evidence = Join-Path $PWD "sermax-commercial-evidence"
           New-Item -ItemType Directory -Force -Path $evidence | Out-Null
           Start-Transcript -Path (Join-Path $evidence "workflow-transcript.txt") -Force
           $appProcess = $null
@@ -294,7 +294,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SERMAX-WINDOWS-COMMERCIAL-HOMOLOGATION
-          path: \${{ runner.temp }}/sermax-commercial-evidence/
+          path: sermax-commercial-evidence/
           if-no-files-found: warn
           retention-days: 30
 
