@@ -207,7 +207,7 @@ jobs:
           Start-Transcript -Path (Join-Path $evidence "workflow-transcript.txt") -Force
           $appProcess = $null
           try {
-            $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "sermax-clean-localappdata"
+            $env:LOCALAPPDATA = [Environment]::GetFolderPath("LocalApplicationData")
             $installer = Join-Path $PWD "dist/SERMAX-AUTOGESTAO-INSTALAR.exe"
             if (-not (Test-Path $installer)) { throw "Artefato do instalador não encontrado." }
             $installResult = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
