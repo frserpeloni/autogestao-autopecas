@@ -1,4 +1,3 @@
-!cd "${__FILEDIR__}"
 Unicode True
 Name "SERMAX AUTOGESTÃO"
 OutFile "..\dist\SERMAX-AUTOGESTAO-INSTALAR.exe"
