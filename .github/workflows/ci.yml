@@ -99,16 +99,64 @@ jobs:
             if ($blocked) { throw "O pacote contém caminhos proibidos: $($blocked -join ', ')" }
           }
           finally { $archive.Dispose() }
+      - name: Expand portable payload
+        if: matrix.python-version == '3.11'
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath "dist/SERMAX-AUTOGESTAO-PORTATIL.zip" -DestinationPath "dist/SERMAX-AUTOGESTAO-PORTATIL" -Force
+      - name: Install NSIS
+        if: matrix.python-version == '3.11'
+        run: choco install nsis --yes --no-progress
+      - name: Build Windows setup executable
+        if: matrix.python-version == '3.11'
+        shell: pwsh
+        run: |
+          $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) { throw "NSIS compiler not found." }
+          & $makensis "installer/sermax-autogestao.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installer compilation failed." }
+          $installer = "dist/SERMAX-AUTOGESTAO-INSTALAR.exe"
+          if (-not (Test-Path $installer)) { throw "Installer executable was not generated." }
+          if ((Get-Item $installer).Length -lt 1000000) { throw "Installer executable is unexpectedly small." }
+      - name: Smoke test installed Windows application
+        if: matrix.python-version == '3.11'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $PWD "dist/SERMAX-AUTOGESTAO-INSTALAR.exe"
+          $install = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Silent installer returned exit code $($install.ExitCode)." }
+          $installRoot = Join-Path $env:LOCALAPPDATA "Programs\SERMAX AUTOGESTAO"
+          $launchScript = Join-Path $installRoot "app\scripts\launch_windows.ps1"
+          if (-not (Test-Path $launchScript)) { throw "Installed launch script is missing." }
+          $env:SERMAX_SMOKE_TEST = "1"
+          $process = Start-Process -FilePath "pwsh.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $launchScript) -WorkingDirectory (Join-Path $installRoot "app") -PassThru
+          try {
+            $healthy = $false
+            for ($i = 0; $i -lt 45; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $response = Invoke-RestMethod -Uri "http://127.0.0.1:8765/health" -TimeoutSec 2
+                if ($response.status -eq "ok") { $healthy = $true; break }
+              } catch {}
+              if ($process.HasExited) { throw "Installed application exited early with code $($process.ExitCode)." }
+            }
+            if (-not $healthy) { throw "Installed application did not return healthy status from /health." }
+            Write-Host "Installed application started and /health returned status=ok."
+          }
+          finally {
+            if (-not $process.HasExited) { $process.Kill($true) }
+            Remove-Item Env:SERMAX_SMOKE_TEST -ErrorAction SilentlyContinue
+          }
       - name: Upload Windows installation package
-        if: matrix.python-version == '3.11' && github.event_name != 'pull_request'
+        if: matrix.python-version == '3.11'
         uses: actions/upload-artifact@v4
         with:
           name: SERMAX-AUTOGESTAO-INSTALADOR
-          path: dist/SERMAX-AUTOGESTAO-INSTALADOR.zip
+          path: dist/SERMAX-AUTOGESTAO-INSTALAR.exe
           if-no-files-found: error
           retention-days: 14
       - name: Upload Windows portable package
-        if: matrix.python-version == '3.11' && github.event_name != 'pull_request'
+        if: matrix.python-version == '3.11'
         uses: actions/upload-artifact@v4
         with:
           name: SERMAX-AUTOGESTAO-PORTATIL
