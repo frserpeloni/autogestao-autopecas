@@ -202,6 +202,7 @@ def main():
                 page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
                 page.get_by_role("button", name="Entrar no PDV").click()
                 page.locator("#app-panel").wait_for(state="visible")
+                print("E2E_STEP login_admin_and_enter_pos=PASS", flush=True)
 
                 page.get_by_label("SKU / Código").fill("E2E-PROD-001")
                 page.locator("#product-form input[name='barcode']").fill("789000000001")
@@ -212,6 +213,7 @@ def main():
                 page.get_by_role("button", name="Cadastrar produto").click()
                 page.get_by_text("Produto cadastrado.").wait_for()
                 page.get_by_role("cell", name="E2E-PROD-001").wait_for()
+                print("E2E_STEP product_registration=PASS", flush=True)
 
                 page.get_by_role("button", name="Fornecedores").click()
                 page.get_by_label("Nome").fill("Fornecedor E2E")
@@ -287,6 +289,7 @@ def main():
                 page.locator("#cash-opening-float").fill("100.00")
                 page.get_by_role("button", name="Abrir caixa").click()
                 page.get_by_text("Caixa aberto.").wait_for()
+                print("E2E_STEP cash_opening=PASS", flush=True)
                 page.locator("#pos-product-search").fill("E2E-PROD-001")
                 page.locator("#pos-add-form button").click()
                 page.get_by_text("Produto adicionado ao carrinho.").wait_for()
@@ -300,6 +303,7 @@ def main():
                 page.get_by_role("button", name="Finalizar venda").click()
                 page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
+                print("E2E_STEP sale_and_two_payments=PASS", flush=True)
                 page.get_by_role("button", name="Estoque").click()
                 page.get_by_text("Saldo: 11.000 UN").wait_for()
 
