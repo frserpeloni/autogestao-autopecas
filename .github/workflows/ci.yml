@@ -175,6 +175,129 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  installed-commercial-e2e:
+    name: Installed Windows commercial E2E
+    runs-on: windows-latest
+    needs: python-tests
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python for browser driver
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install browser test driver
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt playwright
+          python -m playwright install chromium
+      - name: Download Windows installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SERMAX-AUTOGESTAO-INSTALADOR
+          path: dist
+      - name: Install, run commercial flow, restart and verify persistence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $evidence = Join-Path $PWD "sermax-commercial-evidence"
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          Start-Transcript -Path (Join-Path $evidence "workflow-transcript.txt") -Force
+          $appProcess = $null
+          try {
+            $env:LOCALAPPDATA = [Environment]::GetFolderPath("LocalApplicationData")
+            $installer = Join-Path $PWD "dist/SERMAX-AUTOGESTAO-INSTALAR.exe"
+            if (-not (Test-Path $installer)) { throw "Artefato do instalador não encontrado." }
+            $installResult = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+            if ($installResult.ExitCode -ne 0) { throw "Instalador retornou código $($installResult.ExitCode)." }
+            Write-Host "E2E_STEP clean_windows_install=PASS"
+            $installRoot = Join-Path $env:LOCALAPPDATA "Programs/SERMAX AUTOGESTAO"
+            $appRoot = Join-Path $installRoot "app"
+            $runtimePython = Join-Path $installRoot "runtime/python.exe"
+            $launchScript = Join-Path $appRoot "scripts/launch_windows.ps1"
+            if (-not (Test-Path $runtimePython) -or -not (Test-Path $launchScript)) { throw "Arquivos instalados obrigatórios ausentes." }
+            $dataRoot = Join-Path $env:LOCALAPPDATA "SERMAX AUTOGESTAO/data"
+            New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
+            $secretBytes = New-Object byte[] 48
+            $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+            try { $rng.GetBytes($secretBytes); $secret = [Convert]::ToBase64String($secretBytes) }
+            finally { [Array]::Clear($secretBytes, 0, $secretBytes.Length); $rng.Dispose() }
+            [System.IO.File]::WriteAllText((Join-Path $dataRoot "auth.secret"), $secret, [System.Text.UTF8Encoding]::new($false))
+            $databasePath = Join-Path $dataRoot "autogestao.sqlite3"
+            $env:AUTOGESTAO_DATABASE_URL = "sqlite:///" + ($databasePath -replace "\\", "/")
+            $env:AUTOGESTAO_AUTH_SECRET = $secret
+            $env:AUTOGESTAO_ENV = "production"
+            $env:SERMAX_SMOKE_TEST = "1"
+            $env:PYTHONPATH = $appRoot
+            $stdout = Join-Path $evidence "installed-app.stdout.log"
+            $stderr = Join-Path $evidence "installed-app.stderr.log"
+            function Start-InstalledApp {
+              $script:appProcess = Start-Process -FilePath "pwsh.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$launchScript`"" -WorkingDirectory $appRoot -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+              $ready = $false
+              for ($i = 0; $i -lt 60; $i++) {
+                Start-Sleep -Seconds 1
+                try {
+                  $health = Invoke-RestMethod -Uri "http://127.0.0.1:8765/health" -TimeoutSec 2
+                  if ($health.status -eq "ok") { $ready = $true; break }
+                } catch {}
+                if ($script:appProcess.HasExited) { throw "Aplicativo instalado encerrou antes de responder /health." }
+              }
+              if (-not $ready) { throw "Aplicativo instalado não respondeu /health em 60 segundos." }
+            }
+            function Stop-InstalledApp {
+              if ($script:appProcess -and -not $script:appProcess.HasExited) {
+                $script:appProcess.Kill($true)
+                $script:appProcess.WaitForExit()
+              }
+              $script:appProcess = $null
+            }
+            Start-InstalledApp
+            Write-Host "E2E_STEP installed_application_start=PASS"
+            $env:AUTOGESTAO_BOOTSTRAP_COMPANY = "tiger"
+            $env:AUTOGESTAO_BOOTSTRAP_USERNAME = "admin"
+            $env:AUTOGESTAO_BOOTSTRAP_PASSWORD = "E2E-Password-2026!"
+            Push-Location $appRoot
+            try { & $runtimePython "scripts/bootstrap_admin.py"; if ($LASTEXITCODE -ne 0) { throw "Bootstrap da empresa e administrador falhou." } }
+            finally { Pop-Location }
+            Remove-Item Env:AUTOGESTAO_BOOTSTRAP_COMPANY,Env:AUTOGESTAO_BOOTSTRAP_USERNAME,Env:AUTOGESTAO_BOOTSTRAP_PASSWORD -ErrorAction SilentlyContinue
+            Write-Host "E2E_STEP create_test_company_and_admin=PASS"
+            $env:AUTOGESTAO_E2E_EXTERNAL_SERVER = "1"
+            $env:AUTOGESTAO_BASE_URL = "http://127.0.0.1:8765"
+            $env:PYTHON = $runtimePython
+            python "tests/e2e_browser.py"
+            if ($LASTEXITCODE -ne 0) { throw "Fluxo comercial E2E pelo navegador falhou." }
+            Stop-InstalledApp
+            Write-Host "E2E_STEP stop_application_for_restart=PASS"
+            Start-InstalledApp
+            Write-Host "E2E_STEP restart_installed_application=PASS"
+            Push-Location $PWD
+            try {
+              & $runtimePython "tests/verify_installed_persistence.py"
+              if ($LASTEXITCODE -ne 0) { throw "Verificação de persistência após reinicialização falhou." }
+            }
+            finally { Pop-Location }
+            Write-Host "E2E_STEP product_sale_payments_and_closed_cash_persist_after_restart=PASS"
+            @{ status = "success"; install = "passed"; bootstrap = "passed"; login = "passed"; product = "passed"; cash_open = "passed"; sale = "passed"; payments = "passed"; cash_close = "passed"; restart = "passed"; persistence = "passed"; database = "SQLite test database"; timestamp_utc = (Get-Date).ToUniversalTime().ToString("o") } | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $evidence "homologation-report.json")
+          }
+          catch {
+            @{ status = "failure"; error = $_.Exception.Message; timestamp_utc = (Get-Date).ToUniversalTime().ToString("o") } | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $evidence "homologation-report.json")
+            throw
+          }
+          finally {
+            if ($appProcess -and -not $appProcess.HasExited) { $appProcess.Kill($true); $appProcess.WaitForExit() }
+            Stop-Transcript
+          }
+      - name: Publish installed Windows homologation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SERMAX-WINDOWS-COMMERCIAL-HOMOLOGATION
+          path: sermax-commercial-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
   browser-e2e:
     name: Browser E2E / Windows
     runs-on: windows-latest

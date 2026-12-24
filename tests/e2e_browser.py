@@ -10,13 +10,13 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE_URL = "http://127.0.0.1:8765"
+BASE_URL = os.environ.get("AUTOGESTAO_BASE_URL", "http://127.0.0.1:8765")
 
 
 def wait_for_server(process, timeout=45):
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if process.poll() is not None:
+        if process is not None and process.poll() is not None:
             raise RuntimeError("Servidor encerrou antes de ficar pronto.")
         try:
             with urllib.request.urlopen(BASE_URL + "/health", timeout=2) as response:
@@ -125,37 +125,45 @@ with SessionLocal() as db:
 
 
 def main():
+    external_server = os.environ.get("AUTOGESTAO_E2E_EXTERNAL_SERVER") == "1"
     with tempfile.TemporaryDirectory(prefix="autogestao-e2e-") as temp_dir:
-        database = Path(temp_dir) / "e2e.sqlite3"
         env = os.environ.copy()
-        env.update({
-            "PYTHONPATH": str(ROOT),
-            "AUTOGESTAO_ENV": "test",
-            "AUTOGESTAO_DATABASE_URL": "sqlite:///" + database.as_posix(),
-            "AUTOGESTAO_AUTO_CREATE_SCHEMA": "true",
-            "AUTOGESTAO_AUTH_SECRET": "e2e-secret-not-for-production-32bytes",
-            "AUTOGESTAO_BOOTSTRAP_COMPANY": "tiger",
-            "AUTOGESTAO_BOOTSTRAP_USERNAME": "admin",
-            "AUTOGESTAO_BOOTSTRAP_PASSWORD": "E2E-Password-2026!",
-        })
         python = os.environ.get("PYTHON", "python")
-        subprocess.run(
-            [python, "-m", "alembic", "upgrade", "head"],
-            cwd=ROOT, env=env, check=True,
-        )
-        subprocess.run(
-            [python, "scripts/bootstrap_admin.py"],
-            cwd=ROOT, env=env, check=True,
-        )
-        seed_operational_context(python, env)
-        server_log_path = Path(temp_dir) / "server.log"
-        server_log = server_log_path.open("w", encoding="utf-8")
-        server = subprocess.Popen(
-            [python, "-m", "uvicorn", "backend.app.main:app",
-             "--host", "127.0.0.1", "--port", "8765"],
-            cwd=ROOT, env=env,
-            stdout=server_log, stderr=subprocess.STDOUT, text=True,
-        )
+        server_log = None
+        server = None
+        if external_server:
+            if not env.get("AUTOGESTAO_DATABASE_URL") or not env.get("PYTHONPATH"):
+                raise RuntimeError("O modo de servidor instalado exige AUTOGESTAO_DATABASE_URL e PYTHONPATH.")
+            seed_operational_context(python, env)
+        else:
+            database = Path(temp_dir) / "e2e.sqlite3"
+            env.update({
+                "PYTHONPATH": str(ROOT),
+                "AUTOGESTAO_ENV": "test",
+                "AUTOGESTAO_DATABASE_URL": "sqlite:///" + database.as_posix(),
+                "AUTOGESTAO_AUTO_CREATE_SCHEMA": "true",
+                "AUTOGESTAO_AUTH_SECRET": "e2e-secret-not-for-production-32bytes",
+                "AUTOGESTAO_BOOTSTRAP_COMPANY": "tiger",
+                "AUTOGESTAO_BOOTSTRAP_USERNAME": "admin",
+                "AUTOGESTAO_BOOTSTRAP_PASSWORD": "E2E-Password-2026!",
+            })
+            subprocess.run(
+                [python, "-m", "alembic", "upgrade", "head"],
+                cwd=ROOT, env=env, check=True,
+            )
+            subprocess.run(
+                [python, "scripts/bootstrap_admin.py"],
+                cwd=ROOT, env=env, check=True,
+            )
+            seed_operational_context(python, env)
+            server_log_path = Path(temp_dir) / "server.log"
+            server_log = server_log_path.open("w", encoding="utf-8")
+            server = subprocess.Popen(
+                [python, "-m", "uvicorn", "backend.app.main:app",
+                 "--host", "127.0.0.1", "--port", "8765"],
+                cwd=ROOT, env=env,
+                stdout=server_log, stderr=subprocess.STDOUT, text=True,
+            )
         try:
             wait_for_server(server)
             with sync_playwright() as playwright:
@@ -194,6 +202,7 @@ def main():
                 page.locator("#context-pos").select_option(label="PDV-01 · Balcão 1")
                 page.get_by_role("button", name="Entrar no PDV").click()
                 page.locator("#app-panel").wait_for(state="visible")
+                print("E2E_STEP login_admin_and_enter_pos=PASS", flush=True)
 
                 page.get_by_label("SKU / Código").fill("E2E-PROD-001")
                 page.locator("#product-form input[name='barcode']").fill("789000000001")
@@ -204,6 +213,7 @@ def main():
                 page.get_by_role("button", name="Cadastrar produto").click()
                 page.get_by_text("Produto cadastrado.").wait_for()
                 page.get_by_role("cell", name="E2E-PROD-001").wait_for()
+                print("E2E_STEP product_registration=PASS", flush=True)
 
                 page.get_by_role("button", name="Fornecedores").click()
                 page.get_by_label("Nome").fill("Fornecedor E2E")
@@ -279,6 +289,7 @@ def main():
                 page.locator("#cash-opening-float").fill("100.00")
                 page.get_by_role("button", name="Abrir caixa").click()
                 page.get_by_text("Caixa aberto.").wait_for()
+                print("E2E_STEP cash_opening=PASS", flush=True)
                 page.locator("#pos-product-search").fill("E2E-PROD-001")
                 page.locator("#pos-add-form button").click()
                 page.get_by_text("Produto adicionado ao carrinho.").wait_for()
@@ -292,6 +303,7 @@ def main():
                 page.get_by_role("button", name="Finalizar venda").click()
                 page.get_by_text("Venda registrada e estoque atualizado.").wait_for()
                 page.get_by_text("Venda #1 registrada. Total: R$ 20,00. Operador: admin.").wait_for()
+                print("E2E_STEP sale_and_two_payments=PASS", flush=True)
                 page.get_by_role("button", name="Estoque").click()
                 page.get_by_text("Saldo: 11.000 UN").wait_for()
 
@@ -300,6 +312,7 @@ def main():
                 page.get_by_role("button", name="Fechar caixa").click()
                 page.get_by_text("Fechamento registrado.").wait_for()
                 page.get_by_text("Fechamento do caixa #1").wait_for()
+                print("E2E_STEP cash_closing=PASS", flush=True)
                 previous_context_token = page.evaluate("localStorage.getItem('autogestao_token')")
                 page.get_by_role("button", name="Trocar filial / PDV").click()
                 page.locator("#context-panel").wait_for(state="visible")
@@ -372,14 +385,14 @@ def main():
                     assert not page.locator(selector).is_visible()
                 browser.close()
         finally:
-            if server.poll() is None:
+            if server is not None and server.poll() is None:
                 server.terminate()
                 try:
                     server.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     server.kill()
                     server.wait(timeout=5)
-            if not server_log.closed:
+            if server_log is not None and not server_log.closed:
                 server_log.flush()
                 server_log.close()
 
