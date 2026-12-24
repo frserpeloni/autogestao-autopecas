@@ -131,7 +131,8 @@ jobs:
           $env:SERMAX_SMOKE_TEST = "1"
           $stdoutPath = Join-Path $env:RUNNER_TEMP "sermax-installed-smoke.stdout.log"
           $stderrPath = Join-Path $env:RUNNER_TEMP "sermax-installed-smoke.stderr.log"
-          $process = Start-Process -FilePath "pwsh.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $launchScript) -WorkingDirectory (Join-Path $installRoot "app") -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -PassThru
+          $launchArguments = "-NoProfile -ExecutionPolicy Bypass -File `"$launchScript`""
+          $process = Start-Process -FilePath "pwsh.exe" -ArgumentList $launchArguments -WorkingDirectory (Join-Path $installRoot "app") -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -PassThru
           try {
             $healthy = $false
             for ($i = 0; $i -lt 45; $i++) {
