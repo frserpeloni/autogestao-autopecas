@@ -95,7 +95,7 @@ jobs:
             foreach ($required in @("app/scripts/launch_windows.ps1", "app/alembic.ini", "runtime/python.exe", "runtime/python312.zip", "runtime/Lib/site-packages/fastapi/__init__.py")) {
               if (-not ($names -contains $required)) { throw "Pacote portátil sem arquivo obrigatório: $required" }
             }
-            $blocked = $names | Where-Object { $_ -match '(^|/)(\\.git|\\.venv|data|node_modules|__pycache__|\\.pytest_cache|\\.mypy_cache)(/|$)' }
+            $blocked = $names | Where-Object { $_ -match '(^|/)(\.git|\.venv|data|node_modules|__pycache__|\.pytest_cache|\.mypy_cache)(/|$)' }
             if ($blocked) { throw "O pacote contém caminhos proibidos: $($blocked -join ', ')" }
           }
           finally { $archive.Dispose() }
