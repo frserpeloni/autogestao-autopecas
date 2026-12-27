@@ -35,6 +35,8 @@ def _backup_database(database_path: Path) -> Path:
         raise SystemExit("Banco local não encontrado. Nenhum dado foi alterado.")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup_path = database_path.with_name(database_path.name + ".backup-" + stamp)
+    if backup_path.exists():
+        raise SystemExit("Já existe um backup com esse identificador. Tente novamente.")
     source = sqlite3.connect(str(database_path), timeout=30)
     destination = sqlite3.connect(str(backup_path))
     try:
