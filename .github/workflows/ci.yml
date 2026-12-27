@@ -32,7 +32,8 @@ jobs:
             "scripts/setup_windows.ps1",
             "scripts/start_windows.ps1",
             "scripts/launch_windows.ps1",
-            "scripts/package_windows.ps1"
+            "scripts/package_windows.ps1",
+            "scripts/reset_admin_windows.ps1"
           )
           foreach ($script in $scripts) {
             $tokens = $null
@@ -92,7 +93,7 @@ jobs:
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "dist/SERMAX-AUTOGESTAO-PORTATIL.zip"))
           try {
             $names = $archive.Entries.FullName | ForEach-Object { $_ -replace '\\\\', '/' }
-            foreach ($required in @("app/scripts/launch_windows.ps1", "app/alembic.ini", "runtime/python.exe", "runtime/python312.zip", "runtime/Lib/site-packages/fastapi/__init__.py")) {
+            foreach ($required in @("app/scripts/launch_windows.ps1", "app/scripts/reset_admin_windows.ps1", "app/scripts/reset_admin_password.py", "app/scripts/reset_admin_windows.cmd", "app/alembic.ini", "runtime/python.exe", "runtime/python312.zip", "runtime/Lib/site-packages/fastapi/__init__.py")) {
               if (-not ($names -contains $required)) { throw "Pacote portátil sem arquivo obrigatório: $required" }
             }
             $blocked = $names | Where-Object { $_ -match '(^|/)(\.git|\.venv|data|node_modules|__pycache__|\.pytest_cache|\.mypy_cache)(/|$)' }
